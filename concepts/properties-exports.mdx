@@ -1,0 +1,221 @@
+---
+title: "Properties and exports"
+description: "Expose Rust fields to Godot and the Inspector using #[var] and #[export]."
+---
+
+gdext gives you two attributes for making Rust fields visible to the engine:
+
+- `#[var]` — exposes a field as a GDScript property
+- `#[export]` — exposes a field in the Godot Inspector (implies `#[var]`)
+
+## `#[var]`: GDScript properties
+
+Annotate a field with `#[var]` to make it readable and writable from GDScript via the property name.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Node)]
+struct Character {
+    base: Base<Node>,
+
+    #[var]
+    health: i32,
+
+    #[var]
+    speed: f32,
+}
+```
+
+From GDScript:
+```gdscript
+var c = Character.new()
+c.health = 100
+print(c.speed)
+```
+
+### Access control
+
+By default `#[var]` generates both a getter and a setter. You can restrict access:
+
+| Attribute | Effect |
+|---|---|
+| `#[var]` | Public getter and setter |
+| `#[var(get)]` | Getter only (read-only from GDScript) |
+| `#[var(set)]` | Setter only |
+| `#[var(pub)]` | Public getter and setter (v0.5 explicit form) |
+| `#[var(get = fn_name)]` | Use a custom Rust method as getter |
+| `#[var(set = fn_name)]` | Use a custom Rust method as setter |
+
+```rust
+#[derive(GodotClass)]
+#[class(init, base=Node)]
+struct Character {
+    base: Base<Node>,
+
+    // Read-only from GDScript
+    #[var(get)]
+    health: i32,
+
+    // Custom getter function
+    #[var(get = get_speed_clamped)]
+    speed: f32,
+}
+
+#[godot_api]
+impl Character {
+    fn get_speed_clamped(&self) -> f32 {
+        self.speed.clamp(0.0, 200.0)
+    }
+}
+```
+
+## `#[export]`: Inspector properties
+
+`#[export]` exposes a field in the Godot Inspector so designers can edit it without writing code. It implies `#[var]`.
+
+```rust
+#[derive(GodotClass)]
+#[class(init, base=Node)]
+struct Character {
+    base: Base<Node>,
+
+    #[export]
+    health: i32,
+
+    #[export]
+    speed: f32,
+}
+```
+
+### Export hints
+
+Add hints to `#[export]` to control how the Inspector displays the field:
+
+```rust
+#[derive(GodotClass)]
+#[class(init, base=Node)]
+struct Character {
+    base: Base<Node>,
+
+    // Slider from 0 to 200 in the Inspector
+    #[export(range = (0.0, 200.0))]
+    speed: f32,
+
+    // Displays as an enum dropdown (requires an enum type implementing Export)
+    #[export(enum)]
+    element: Element,
+}
+```
+
+Common hints:
+
+| Hint | Description |
+|---|---|
+| `#[export(range = (min, max))]` | Show a numeric slider |
+| `#[export(range = (min, max, step))]` | Slider with a custom step |
+| `#[export(enum)]` | Dropdown for enum types |
+| `#[export(file)]` | File path picker |
+| `#[export(dir)]` | Directory picker |
+| `#[export(multiline)]` | Multi-line text editor |
+| `#[export(flags)]` | Bit-field flags |
+
+## `#[export_tool_button]`: inspector buttons
+
+`#[export_tool_button]` adds a clickable button to the Godot Inspector. It is placed on a `PhantomVar<Callable>` field and requires `#[class(tool)]` and a `Base<T>` field. Requires Godot 4.4+.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, tool, base=Node)]
+struct Character {
+    base: Base<Node>,
+    health: i32,
+    speed: f32,
+
+    // Adds a button labelled "Reset Stats" with the "RefreshFull" editor icon
+    #[export_tool_button(fn = Self::reset_stats, name = "Reset Stats", icon = "RefreshFull")]
+    reset_button: PhantomVar<Callable>,
+}
+
+#[godot_api]
+impl Character {
+    fn reset_stats(&mut self) {
+        self.health = 100;
+        self.speed = 50.0;
+    }
+}
+```
+
+- `fn` (required): a Rust path or expression invoked when the button is clicked; receives `&mut Self`
+- `name` (optional): button label shown in the Inspector; defaults to the field name with underscores replaced by spaces
+- `icon` (optional): Godot editor icon name (e.g. `"Node2D"`, `"RefreshFull"`)
+
+<Note>
+`#[export_tool_button]` cannot be combined with `#[var]` or `#[export]` on the same field, and the class must have `#[class(tool)]`.
+</Note>
+
+## Custom types: `Var` and `Export` derives
+
+To use your own types as exported properties, derive `GodotConvert`, `Var`, and optionally `Export`:
+
+```rust
+#[derive(GodotConvert, Var, Export)]
+#[godot(via = i64)]
+enum Element {
+    Fire = 0,
+    Water = 1,
+    Earth = 2,
+}
+
+#[derive(GodotClass)]
+#[class(init, base=Node)]
+struct Character {
+    base: Base<Node>,
+
+    #[export(enum)]
+    element: Element,
+}
+```
+
+- `GodotConvert` defines the Godot type used to represent the value.
+- `Var` enables `#[var]` on fields of this type.
+- `Export` enables `#[export]` on fields of this type.
+
+## Complete example
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, tool, base=Node)]
+struct Character {
+    base: Base<Node>,
+
+    // GDScript-readable only
+    #[var(get)]
+    health: i32,
+
+    // Inspector slider 0–200
+    #[export(range = (0.0, 200.0))]
+    speed: f32,
+
+    // Plain inspector field
+    #[export]
+    display_name: GString,
+
+    // Inspector button (requires Godot 4.4+)
+    #[export_tool_button(fn = Self::reset_stats, name = "Reset", icon = "RefreshFull")]
+    reset_button: PhantomVar<Callable>,
+}
+
+#[godot_api]
+impl Character {
+    fn reset_stats(&mut self) {
+        self.health = 100;
+        self.speed = 50.0;
+    }
+}
+```

@@ -1,0 +1,205 @@
+---
+title: "Godot classes"
+description: "Register Rust structs as Godot classes using #[derive(GodotClass)] and #[godot_api]."
+---
+
+`#[derive(GodotClass)]` registers a Rust struct with Godot's class database, making it available from GDScript, the scene tree, and the editor — just like a built-in engine class. Combined with `#[godot_api]`, you can override virtual methods, expose custom functions, and define constants.
+
+## Registering a class
+
+Apply `#[derive(GodotClass)]` to any struct. The `#[class(...)]` attribute configures how the class integrates with the engine.
+
+```rust
+use godot::classes::Node2D;
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(base=Node2D)]
+struct Enemy {
+    base: Base<Node2D>,
+    health: i32,
+    speed: f32,
+}
+```
+
+Every class that inherits a Godot type must include a `base: Base<T>` field. The `#[class(base=T)]` attribute specifies which Godot class to inherit from.
+
+The `#[class]` attribute supports several keys:
+
+| Key | Description |
+|---|---|
+| `init` | Generate a default constructor so Godot can call `Enemy.new()` from GDScript. |
+| `no_init` | Explicitly disable GDScript construction. Omitting both `init` and `no_init` is a compile error. |
+| `base = T` | Set the base class. Defaults to `RefCounted` if omitted. |
+| `tool` | Run lifecycle callbacks in the editor (like GDScript's `@tool`). |
+| `rename = "Name"` | Register the class under a different name in Godot. |
+| `singleton` | Register as an engine singleton. |
+
+## Initialization
+
+<Tabs>
+  <Tab title="Automatic (#[class(init)])">
+    Adding `init` to `#[class(...)]` generates a default constructor. Fields default to `Default::default()` unless annotated with `#[init(val = ...)]`.
+
+    ```rust
+    #[derive(GodotClass)]
+    #[class(init, base=Node2D)]
+    struct Enemy {
+        base: Base<Node2D>,
+        #[init(val = 50.0)]
+        speed: f32,   // initialized to 50.0
+        health: i32,  // initialized to 0 (Default)
+    }
+    ```
+  </Tab>
+  <Tab title="Manual (fn init)">
+    Without `#[class(init)]`, implement `init` yourself inside the `#[godot_api]` block for the interface trait.
+
+    ```rust
+    #[godot_api]
+    impl INode2D for Enemy {
+        fn init(base: Base<Node2D>) -> Self {
+            let health = compute_starting_health();
+            Self { base, speed: 50.0, health }
+        }
+    }
+    ```
+
+    <Warning>
+    Do not combine a manual `init` with `#[class(init)]`. The two are mutually exclusive.
+    </Warning>
+  </Tab>
+</Tabs>
+
+## Implementing virtual methods
+
+Override Godot's lifecycle callbacks (`_ready`, `_process`, etc.) by implementing the interface trait for your base class inside a `#[godot_api]` block.
+
+```rust
+use godot::classes::{INode2D, Node2D};
+use godot::prelude::*;
+
+#[godot_api]
+impl INode2D for Enemy {
+    fn ready(&mut self) {
+        godot_print!("Enemy spawned!");
+    }
+
+    fn process(&mut self, delta: f64) {
+        let pos = self.base().get_position();
+        self.base_mut()
+            .set_position(pos + Vector2::new(self.speed * delta as f32, 0.0));
+    }
+}
+```
+
+Each base class has a corresponding interface trait: `INode2D`, `INode3D`, `ISprite2D`, `IRefCounted`, etc. Implement only the methods you need; the rest fall back to engine defaults.
+
+<Tip>
+Interface traits live in `godot::classes`, e.g. `use godot::classes::INode2D`. Common ones are also re-exported through `godot::prelude`.
+</Tip>
+
+## Custom methods and constants
+
+A second `#[godot_api]` impl block on the struct itself exposes Rust methods and constants to GDScript.
+
+- `#[func]` — registers the method so GDScript can call it
+- `#[constant]` — registers an integer constant visible from GDScript as `Enemy.MAX_HEALTH`
+
+```rust
+#[godot_api]
+impl Enemy {
+    #[func]
+    fn take_damage(&mut self, amount: i32) {
+        self.health -= amount;
+        if self.health <= 0 {
+            self.base_mut().queue_free();
+        }
+    }
+
+    #[func]
+    fn get_health(&self) -> i32 {
+        self.health
+    }
+
+    #[constant]
+    const MAX_HEALTH: i32 = 100;
+}
+```
+
+Methods without `#[func]` are purely Rust-internal and are not registered with Godot.
+
+## `WithBaseField` trait methods
+
+When your struct has a `Base<T>` field, the `WithBaseField` trait provides:
+
+| Method | Description |
+|---|---|
+| `self.base()` | Shared access to the Godot base object |
+| `self.base_mut()` | Mutable access to the Godot base object |
+| `self.to_gd()` | Returns a `Gd<Self>` smart pointer to this instance |
+| `self.run_deferred(f)` | Schedule a closure to run on the next frame |
+
+<Note>
+`base()` and `base_mut()` cannot be held simultaneously. Drop one borrow before acquiring the other.
+</Note>
+
+## Complete example
+
+A `Node2D` subclass with `_ready`, `_process`, a custom `#[func]`, and a `#[constant]`:
+
+```rust
+use godot::classes::{INode2D, Node2D};
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Node2D)]
+struct Enemy {
+    base: Base<Node2D>,
+    #[init(val = 50.0)]
+    speed: f32,
+    health: i32,
+}
+
+#[godot_api]
+impl INode2D for Enemy {
+    fn ready(&mut self) {
+        godot_print!("Enemy spawned!");
+    }
+
+    fn process(&mut self, delta: f64) {
+        let pos = self.base().get_position();
+        self.base_mut()
+            .set_position(pos + Vector2::new(self.speed * delta as f32, 0.0));
+    }
+}
+
+#[godot_api]
+impl Enemy {
+    #[func]
+    fn take_damage(&mut self, amount: i32) {
+        self.health -= amount;
+        if self.health <= 0 {
+            self.base_mut().queue_free();
+        }
+    }
+
+    #[constant]
+    const MAX_HEALTH: i32 = 100;
+}
+```
+
+<Steps>
+  <Step title="Add the derive macro">
+    Annotate your struct with `#[derive(GodotClass)]` and `#[class(init, base=YourBase)]`.
+  </Step>
+  <Step title="Add a Base field">
+    Include `base: Base<YourBase>` to gain access to parent class methods via `base()` and `base_mut()`.
+  </Step>
+  <Step title="Override virtual methods">
+    Implement `IYourBase` in a `#[godot_api]` block and override the lifecycle methods you need.
+  </Step>
+  <Step title="Expose custom methods">
+    Add a second `#[godot_api]` block directly on the struct and annotate exported methods with `#[func]`.
+  </Step>
+</Steps>

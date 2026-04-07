@@ -1,0 +1,89 @@
+---
+title: "Godot version"
+description: "Select which Godot version your extension targets using api-* Cargo features."
+---
+
+The `godot` crate ships a set of `api-*` Cargo features that control which Godot API level your extension is compiled against. This lets you target an older Godot minor version while using a newer version of the crate itself.
+
+## Default behavior
+
+When no `api-*` feature is specified, gdext targets the current Godot minor version at patch level 0. For example, if the crate supports Godot 4.4, the default API level is `4.4.0`.
+
+This is the recommended starting point. Only pin to a specific version if you need to support users on an older Godot release.
+
+## Pinning to a specific minor version
+
+Use one of the following features to pin your extension to a specific Godot minor version:
+
+| Feature   | Godot API level |
+| --------- | --------------- |
+| `api-4-2` | Godot 4.2.x     |
+| `api-4-3` | Godot 4.3.x     |
+| `api-4-4` | Godot 4.4.x     |
+| `api-4-5` | Godot 4.5.x     |
+| `api-4-6` | Godot 4.6.x     |
+
+```toml Cargo.toml
+[dependencies]
+godot = { version = "0.5", features = ["api-4-4"] }
+```
+
+<Note>
+  You may enable at most one `api-*` feature at a time. Enabling multiple
+  `api-*` features simultaneously is not supported and will cause a compile
+  error.
+</Note>
+
+Pinning to an older API level means your extension will not have access to classes or methods introduced in later Godot releases. The benefit is that the compiled extension remains compatible with any Godot build at that minor version, regardless of patch.
+
+## Using a custom local binary
+
+The `api-custom` feature generates bindings from a local Godot binary instead of a bundled API definition.
+
+```toml Cargo.toml
+[dependencies]
+godot = { version = "0.5", features = ["api-custom"] }
+```
+
+Set the `GDRUST_GODOT_BIN` environment variable to the path of your Godot 4 binary before building:
+
+```bash
+export GDRUST_GODOT_BIN=/path/to/godot4
+cargo build
+```
+
+This is useful when working with a custom-compiled Godot engine or a development build that is not yet represented by a released `api-*` feature.
+
+## Using a custom extension_api.json
+
+The `api-custom-json` feature generates bindings from a custom `extension_api.json` file rather than any binary or bundled definition.
+
+```toml Cargo.toml
+[dependencies]
+godot = { version = "0.5", features = ["api-custom-json"] }
+```
+
+Set the `GDRUST_GODOT_API_JSON` environment variable to the path of your JSON file:
+
+```bash
+export GDRUST_GODOT_API_JSON=/path/to/extension_api.json
+cargo build
+```
+
+This is useful for CI pipelines, tooling, or environments where a Godot binary is not available.
+
+## Accessing experimental Godot APIs
+
+Some classes and methods in Godot are marked experimental by the Godot project. These APIs are under active development and may change or be removed without notice.
+
+To access them, enable the `experimental-godot-api` feature:
+
+```toml Cargo.toml
+[dependencies]
+godot = { version = "0.5", features = ["experimental-godot-api"] }
+```
+
+<Warning>
+  Experimental Godot APIs may break at compile time or runtime between Godot
+  releases, even patch releases. Use them only if you accept the instability.
+</Warning>

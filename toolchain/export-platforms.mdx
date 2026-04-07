@@ -1,0 +1,223 @@
+---
+title: "Export platforms"
+description: "Exporting gdext projects for Linux, Windows, macOS, Android, iOS, and WebAssembly."
+---
+
+gdext supports exporting to multiple platforms. Desktop platforms (Linux, Windows, macOS) are stable. Mobile and web targets are experimental.
+
+<Warning>
+  Android, iOS, and WebAssembly export support is experimental. APIs and
+  required setup steps may change between releases, and you may encounter
+  rough edges or unresolved issues.
+</Warning>
+
+## .gdextension file
+
+Every gdext project needs a `.gdextension` file that tells Godot where to find the compiled library for each platform and build configuration. The general format is:
+
+```ini my_extension.gdextension
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = 4.2
+
+[libraries]
+linux.debug.x86_64   = "res://../rust/target/debug/libmy_ext.so"
+linux.release.x86_64 = "res://../rust/target/release/libmy_ext.so"
+windows.debug.x86_64   = "res://../rust/target/debug/my_ext.dll"
+windows.release.x86_64 = "res://../rust/target/release/my_ext.dll"
+macos.debug   = "res://../rust/target/debug/libmy_ext.dylib"
+macos.release = "res://../rust/target/release/libmy_ext.dylib"
+android.debug.arm64   = "res://../rust/target/aarch64-linux-android/debug/libmy_ext.so"
+android.release.arm64 = "res://../rust/target/aarch64-linux-android/release/libmy_ext.so"
+web.debug.wasm32   = "res://../rust/target/wasm32-unknown-emscripten/debug/my_ext.wasm"
+web.release.wasm32 = "res://../rust/target/wasm32-unknown-emscripten/release/my_ext.wasm"
+```
+
+Only include entries for the platforms you actually target.
+
+## Per-platform instructions
+
+<Tabs>
+  <Tab title="Linux">
+    Linux is the primary development platform for gdext and is fully supported.
+
+    **Build the extension:**
+
+    ```bash
+    cargo build                        # debug
+    cargo build --release              # release
+    ```
+
+    The output is a shared library with a `.so` extension.
+
+    **Minimum `.gdextension` entries:**
+
+    ```ini my_extension.gdextension
+    linux.debug.x86_64   = "res://../rust/target/debug/libmy_ext.so"
+    linux.release.x86_64 = "res://../rust/target/release/libmy_ext.so"
+    ```
+
+    Additional architectures (`x86_32`, `arm64`, `arm32`) follow the same pattern with the appropriate Rust target and path.
+  </Tab>
+  <Tab title="Windows">
+    Windows is fully supported as both a development platform and export target.
+
+    **Build the extension:**
+
+    ```bash
+    cargo build                        # debug
+    cargo build --release              # release
+    ```
+
+    The output is a dynamic library with a `.dll` extension.
+
+    **Minimum `.gdextension` entries:**
+
+    ```ini my_extension.gdextension
+    windows.debug.x86_64   = "res://../rust/target/debug/my_ext.dll"
+    windows.release.x86_64 = "res://../rust/target/release/my_ext.dll"
+    ```
+
+    Cross-compiling from Linux to Windows requires the `x86_64-pc-windows-gnu` target and a MinGW toolchain, or the `x86_64-pc-windows-msvc` target with an MSVC cross-linker.
+  </Tab>
+  <Tab title="macOS">
+    macOS is fully supported as both a development platform and export target.
+
+    **Build the extension:**
+
+    ```bash
+    cargo build                        # debug
+    cargo build --release              # release
+    ```
+
+    The output is a dynamic library with a `.dylib` extension.
+
+    **Minimum `.gdextension` entries:**
+
+    ```ini my_extension.gdextension
+    macos.debug   = "res://../rust/target/debug/libmy_ext.dylib"
+    macos.release = "res://../rust/target/release/libmy_ext.dylib"
+    ```
+
+    macOS exports a single entry per configuration (not per architecture) because Godot handles universal binary selection.
+
+    For distribution outside the Mac App Store, you may need to codesign the `.dylib`. Refer to Apple's documentation for details.
+  </Tab>
+  <Tab title="Android">
+    <Warning>
+      Android support is experimental. Cross-compilation setup can be complex
+      and behavior may change in future releases.
+    </Warning>
+
+    **Prerequisites:**
+
+    - Android NDK installed (set `ANDROID_NDK_HOME` or `NDK_HOME`)
+    - Rust cross-compilation target(s) installed
+
+    **Install targets:**
+
+    ```bash
+    rustup target add aarch64-linux-android   # 64-bit ARM (most devices)
+    rustup target add armv7-linux-androideabi  # 32-bit ARM (older devices)
+    rustup target add x86_64-linux-android    # x86_64 (emulator)
+    ```
+
+    **Build the extension:**
+
+    ```bash
+    cargo build --target aarch64-linux-android
+    cargo build --target aarch64-linux-android --release
+    ```
+
+    A linker wrapper from the NDK is required. Add the following to `.cargo/config.toml` in your project:
+
+    ```toml .cargo/config.toml
+    [target.aarch64-linux-android]
+    linker = "/path/to/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android21-clang"
+    ```
+
+    Adjust the path and API level (`21`) to match your NDK installation.
+
+    **Minimum `.gdextension` entries:**
+
+    ```ini my_extension.gdextension
+    android.debug.arm64   = "res://../rust/target/aarch64-linux-android/debug/libmy_ext.so"
+    android.release.arm64 = "res://../rust/target/aarch64-linux-android/release/libmy_ext.so"
+    ```
+  </Tab>
+  <Tab title="iOS">
+    <Warning>
+      iOS support is experimental. The setup process and required steps may
+      change in future releases.
+    </Warning>
+
+    **Install targets:**
+
+    ```bash
+    rustup target add aarch64-apple-ios         # physical devices
+    rustup target add aarch64-apple-ios-sim     # simulator (Apple Silicon Mac)
+    rustup target add x86_64-apple-ios          # simulator (Intel Mac)
+    ```
+
+    **Build the extension:**
+
+    ```bash
+    cargo build --target aarch64-apple-ios
+    cargo build --target aarch64-apple-ios --release
+    ```
+
+    iOS requires building from macOS with Xcode installed. The resulting static or dynamic library must be bundled into your Xcode project or Godot export template.
+
+    Refer to the [gdext book](https://godot-rust.github.io/book) for the most up-to-date iOS export workflow as it stabilizes.
+  </Tab>
+  <Tab title="WebAssembly">
+    <Warning>
+      WebAssembly support is experimental. You must explicitly opt in and may
+      encounter instabilities.
+    </Warning>
+
+    **Required Cargo feature:**
+
+    ```toml Cargo.toml
+    [dependencies]
+    godot = { version = "0.5", features = ["experimental-wasm", "lazy-function-tables"] }
+    ```
+
+    `lazy-function-tables` is strongly recommended for Wasm builds — it significantly reduces the size of the generated `.wasm` binary by not eagerly loading all function pointers at startup.
+
+    **Install the target:**
+
+    ```bash
+    rustup target add wasm32-unknown-emscripten
+    ```
+
+    Emscripten (`emcc`) must also be installed and available on your `PATH`. Wasm targets not using Emscripten are not supported.
+
+    **Build the extension:**
+
+    ```bash
+    cargo build --target wasm32-unknown-emscripten
+    cargo build --target wasm32-unknown-emscripten --release
+    ```
+
+    **Threading options:**
+
+    By default, Wasm threads are enabled and require the following in `.cargo/config.toml`:
+
+    ```toml .cargo/config.toml
+    [target.wasm32-unknown-emscripten]
+    rustflags = ["-C", "link-args=-pthread"]
+    ```
+
+    This must be kept in sync with Godot's Web export setting (**Threading support: enabled**).
+
+    To disable threading, add the `experimental-wasm-nothreads` feature and remove the `link-args=-pthread` flag. Keep this in sync with Godot's Web export setting (**Threading support: disabled**).
+
+    **Minimum `.gdextension` entries:**
+
+    ```ini my_extension.gdextension
+    web.debug.wasm32   = "res://../rust/target/wasm32-unknown-emscripten/debug/my_ext.wasm"
+    web.release.wasm32 = "res://../rust/target/wasm32-unknown-emscripten/release/my_ext.wasm"
+    ```
+  </Tab>
+</Tabs>

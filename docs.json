@@ -1,122 +1,91 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "godot-rust / gdext",
+  "theme": "palm",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#040404",
+    "light": "#1484fc"
   },
-  "favicon": "/favicon.svg",
+  "favicon": "https://media.brand.dev/301177ff-bfd0-4a1c-a8bc-f2cc0e1bec30.png",
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/godot-rust/gdext"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/godot-rust/gdext"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
+              "introduction",
               "quickstart",
-              "development"
+              "project-setup"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Core Concepts",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "concepts/godot-classes",
+              "concepts/builtins",
+              "concepts/object-management",
+              "concepts/signals",
+              "concepts/properties-exports"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "Guides",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
+              "guides/scenes-and-nodes",
+              "guides/custom-resources",
+              "guides/async-tasks",
+              "guides/gdscript-interop",
+              "guides/editor-plugins"
             ]
           },
           {
-            "group": "AI tools",
+            "group": "Toolchain",
             "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "toolchain/godot-version",
+              "toolchain/cargo-features",
+              "toolchain/export-platforms"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "API Reference",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "Modules",
             "pages": [
-              "api-reference/introduction"
+              "api/prelude",
+              "api/builtin-types",
+              "api/classes",
+              "api/obj",
+              "api/register",
+              "api/signals",
+              "api/tools",
+              "api/meta"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Proc Macros",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "api/macros/godot-class",
+              "api/macros/godot-api"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

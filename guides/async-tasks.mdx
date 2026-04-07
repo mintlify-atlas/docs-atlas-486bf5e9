@@ -1,0 +1,117 @@
+---
+title: "Async tasks"
+description: "Run async Rust code in Godot using gdext's task module."
+---
+
+gdext provides a `task` module that integrates Rust's async/await with Godot's engine loop. You can spawn async tasks that run concurrently with the game, await Godot signals inside async blocks, and bridge async Rust with Godot's single-threaded execution model.
+
+<Warning>
+The async task API is experimental. Its interface may change between gdext versions without a deprecation period. Enable the `experimental-threads` Cargo feature to use multi-threaded task support.
+</Warning>
+
+## Enabling the feature
+
+The core `spawn` function is available without any extra features. Thread-safe task execution requires opt-in:
+
+```toml
+[dependencies]
+godot = { version = "...", features = ["experimental-threads"] }
+```
+
+## Spawning a task
+
+`godot::task::spawn` accepts an `async` block and schedules it to run using the engine as the runtime. The task runs cooperatively on Godot's main thread unless `experimental-threads` is enabled.
+
+```rust
+use godot::prelude::*;
+use godot::task;
+
+#[derive(GodotClass)]
+#[class(init, base=Node)]
+struct Loader {
+    base: Base<Node>,
+}
+
+#[godot_api]
+impl Loader {
+    #[func]
+    fn start_loading(&mut self) {
+        task::spawn(async move {
+            godot_print!("Loading started...");
+            // async work here
+            godot_print!("Loading complete.");
+        });
+    }
+}
+```
+
+`spawn` returns a `TaskHandle`. Dropping the handle does not cancel the task.
+
+## Awaiting a signal
+
+`Signal` and `TypedSignal` implement `Future`. You can `await` them inside an async block to pause execution until the signal fires.
+
+```rust
+use godot::prelude::*;
+use godot::task;
+
+#[godot_api]
+impl Loader {
+    #[func]
+    fn wait_for_ready(&self) {
+        let node = self.to_gd();
+
+        task::spawn(async move {
+            // Await the "ready" signal on this node
+            node.signals().ready().await;
+            godot_print!("Node is ready!");
+        });
+    }
+}
+```
+
+<Note>
+Awaiting a signal suspends the task without blocking the engine. Other Godot code continues to run while the task waits.
+</Note>
+
+## Fallible signal futures
+
+If a signal's sender is freed before the signal fires, the future resolves with an error. Use `FallibleSignalFuture` when the sender may not outlive the async block.
+
+```rust
+use godot::prelude::*;
+use godot::task;
+
+#[godot_api]
+impl MyNode {
+    #[func]
+    fn watch_enemy(&self, enemy: Gd<Enemy>) {
+        task::spawn(async move {
+            match enemy.signals().died().await {
+                Ok(_) => godot_print!("Enemy died."),
+                Err(e) => godot_print!("Enemy was freed early: {:?}", e),
+            }
+        });
+    }
+}
+```
+
+## Async vs `_process`
+
+Use async tasks when work has a clear start/end shape — loading, HTTP requests, timed sequences, waiting for signals. Use `_process` for continuous per-frame logic.
+
+| Scenario | Recommended approach |
+|---|---|
+| Load a file, then continue | `task::spawn` + `await` |
+| HTTP request | `task::spawn` + `await` |
+| Per-frame movement | `_process` |
+| Waiting for a signal | `await` inside `task::spawn` |
+| Countdown timer | `await` signal or `task::spawn` |
+
+## Thread safety
+
+By default, tasks run on the main thread and are not `Send`. Enabling `experimental-threads` allows the runtime to execute tasks on worker threads, but all Godot API calls must still happen on the main thread. Use `DynamicSend` and `IntoDynamicSend` from `godot::task` when crossing thread boundaries.
+
+<Warning>
+Calling Godot engine APIs from a non-main thread is undefined behavior. If you use `experimental-threads`, ensure all engine calls are dispatched back to the main thread.
+</Warning>

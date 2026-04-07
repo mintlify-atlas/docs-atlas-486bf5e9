@@ -1,0 +1,311 @@
+---
+title: "#[godot_api]"
+description: "Reference for the #[godot_api] attribute macro and all sub-attributes."
+---
+
+`#[godot_api]` marks an `impl` block whose contents should be registered with Godot. It supports two forms: an inherent `impl` block for custom methods, signals, and constants; and a trait `impl` block for overriding virtual engine methods.
+
+---
+
+## Inherent impl block
+
+Annotate `impl MyClass` to register methods, signals, and constants.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init)]
+struct Counter {
+    base: Base<RefCounted>,
+    count: i32,
+}
+
+#[godot_api]
+impl Counter {
+    #[func]
+    fn increment(&mut self) {
+        self.count += 1;
+    }
+
+    #[signal]
+    fn count_changed(new_value: i32);
+
+    #[constant]
+    const START: i32 = 0;
+}
+```
+
+---
+
+## Trait impl block
+
+Annotate `impl IBaseClass for MyClass` to override virtual lifecycle methods. Use the `I`-prefixed trait that corresponds to your base class (e.g. `INode`, `ISprite2D`, `IRefCounted`).
+
+```rust
+#[godot_api]
+impl INode for Counter {
+    fn ready(&mut self) {
+        godot_print!("Counter is ready.");
+    }
+
+    fn process(&mut self, delta: f64) {
+        // called every frame
+    }
+}
+```
+
+Using the wrong `I` trait for your base class is a compile error.
+
+---
+
+## `#[godot_api(secondary)]`
+
+Allows multiple inherent `impl` blocks for the same class. All but one block must carry `(secondary)`. There is no functional difference between one large block and several smaller ones.
+
+<Note>
+  `#[signal]` and `#[rpc]` are not supported in secondary blocks. Custom
+  getter/setter names referenced by `#[var(get = ..., set = ...)]` on fields
+  also cannot point to methods defined in a secondary block.
+</Note>
+
+```rust
+#[godot_api]
+impl Counter {
+    #[func]
+    pub fn increment(&mut self) { self.count += 1; }
+}
+
+#[godot_api(secondary)]
+impl Counter {
+    #[func]
+    pub fn reset(&mut self) { self.count = 0; }
+}
+```
+
+---
+
+## Sub-attributes
+
+### `#[func]`
+
+Exposes a method to Godot. Methods without a `self` receiver become static functions in GDScript.
+
+```rust
+#[godot_api]
+impl Counter {
+    #[func]
+    fn get_count(&self) -> i32 {
+        self.count
+    }
+}
+```
+
+**Options:**
+
+- `#[func(rename = "godot_name")]` — use a different name in Godot while keeping the Rust name unchanged.
+- `#[func(gd_self)]` — accept an explicit `Gd<Self>` as the first argument instead of having gdext bind it automatically. Useful to avoid holding the borrow longer than necessary.
+- `#[func(virtual)]` — makes the method overridable by attached GDScript scripts. Requires Godot 4.3+. The method is available in GDScript with a `_` prefix.
+
+```rust
+#[godot_api]
+impl Counter {
+    #[func(rename = "get_value")]
+    fn get_count(&self) -> i32 { self.count }
+
+    #[func(gd_self)]
+    fn conditional_bind(mut this: Gd<Self>, flag: bool) {
+        if flag {
+            this.bind_mut().count = 0;
+        }
+    }
+
+    #[func(virtual)]
+    fn on_count_reached(&self, target: i32) {
+        // default implementation; scripts can override _on_count_reached
+    }
+}
+```
+
+### `#[signal]`
+
+Declares a typed Godot signal. The macro generates a type-safe `signals()` accessor. A `Base<T>` field is required on the class.
+
+```rust
+#[godot_api]
+impl Counter {
+    #[signal]
+    fn threshold_reached(value: i32);
+}
+
+// Emit from Rust:
+// self.signals().threshold_reached().emit(self.count);
+```
+
+To hide a signal from the editor (autocomplete, connection dialog), use `#[signal(internal)]`. It is registered under a `_`-prefixed name in Godot but accessed by its original name in Rust.
+
+### `#[constant]`
+
+Exposes an associated constant to Godot and GDScript.
+
+```rust
+#[godot_api]
+impl Counter {
+    #[constant]
+    const MAX_COUNT: i32 = 999;
+}
+```
+
+### `#[var]` on methods
+
+Custom getter and setter methods for a property declared with `#[var(get = ..., set = ...)]` on a struct field. Mark each accessor with `#[func]` so it is visible to Godot.
+
+```rust
+#[derive(GodotClass)]
+#[class(init)]
+struct Item {
+    #[var(get = get_value, set = set_value)]
+    value: i32,
+    base: Base<RefCounted>,
+}
+
+#[godot_api]
+impl Item {
+    #[func]
+    fn get_value(&self) -> i32 { self.value }
+
+    #[func]
+    fn set_value(&mut self, v: i32) { self.value = v.max(0); }
+}
+```
+
+### `#[export]` on fields
+
+`#[export]` makes a field visible in the Inspector. It implies `#[var]`. The attribute mirrors GDScript's `@export_*` family:
+
+```rust
+#[derive(GodotClass)]
+#[class(init)]
+struct Weapon {
+    #[export]
+    damage: f32,
+
+    #[export(range = (0.0, 100.0))]
+    accuracy: f64,
+
+    #[export(enum = (Sword, Bow, Staff))]
+    weapon_type: i64,
+}
+```
+
+### `#[export_tool_button("Label", "Icon")]`
+
+Adds a clickable button to the Inspector for `tool` classes. Applied to a `PhantomVar<Callable>` field. Requires `#[class(tool)]` and a `Base<T>` field. Available in Godot 4.4+.
+
+```rust
+use godot::prelude::*;
+use godot::obj::WithBaseField;
+
+#[derive(GodotClass)]
+#[class(init, tool, base=Node)]
+struct SceneBuilder {
+    #[export_tool_button(fn = Self::build, name = "Build Scene", icon = "Node")]
+    build_button: PhantomVar<Callable>,
+
+    base: Base<Node>,
+}
+
+#[godot_api]
+impl SceneBuilder {
+    fn build(&mut self) {
+        godot_print!("Building scene…");
+    }
+}
+```
+
+### `#[rpc(...)]`
+
+Configures a method as a multiplayer remote procedure call. Implies `#[func]`. Only valid on classes that inherit `Node` with a `Base<T>` field.
+
+Accepts up to four optional settings (all have defaults):
+
+| Setting | Default | Options |
+|---------|---------|---------|
+| RPC mode | `authority` | `authority`, `any_peer` |
+| Sync | `call_remote` | `call_remote`, `call_local` |
+| Transfer mode | `unreliable` | `unreliable`, `unreliable_ordered`, `reliable` |
+| Channel | `0` | any `u32` |
+
+You can also pass `config = expr` where `expr` is an `RpcConfig` value.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(no_init, base=Node)]
+struct NetworkActor {
+    base: Base<Node>,
+}
+
+#[godot_api]
+impl NetworkActor {
+    #[rpc(any_peer, reliable)]
+    fn sync_position(&mut self, x: f32, y: f32) {
+        // called on all peers
+    }
+
+    #[rpc(authority, unreliable_ordered, channel = 1)]
+    fn send_state(&mut self) {}
+}
+```
+
+---
+
+## `#[gdextension]`
+
+Applied to `unsafe impl ExtensionLibrary for MyStruct`. This defines the GDExtension entry point symbol (`gdext_rust_init`) that Godot calls when it loads your shared library.
+
+Every gdext project must have exactly one `#[gdextension]` block.
+
+```rust
+use godot::init::*;
+
+struct MyExtension;
+
+#[gdextension]
+unsafe impl ExtensionLibrary for MyExtension {}
+```
+
+You can customize editor run behavior and initialization level by implementing methods on `ExtensionLibrary`:
+
+```rust
+#[gdextension]
+unsafe impl ExtensionLibrary for MyExtension {
+    fn editor_run_behavior() -> EditorRunBehavior {
+        EditorRunBehavior::ToolClassesOnly
+    }
+}
+```
+
+---
+
+## `#[godot_dyn]`
+
+Applied to `impl MyTrait for MyClass`. Generates the `AsDyn<dyn MyTrait>` implementation that makes `DynGd<T, dyn MyTrait>` work. Must be in the same crate as the `GodotClass` definition.
+
+```rust
+use godot::prelude::*;
+
+trait Health {
+    fn take_damage(&mut self, amount: i32);
+}
+
+#[godot_dyn]
+impl Health for Player {
+    fn take_damage(&mut self, amount: i32) {
+        self.hitpoints -= amount;
+    }
+}
+```
+
+After this, you can upcast any `Gd<Player>` to a `DynGd<Node, dyn Health>` and call trait methods without knowing the concrete type.

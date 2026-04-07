@@ -1,0 +1,289 @@
+---
+title: "#[derive(GodotClass)]"
+description: "Reference for the GodotClass derive macro and its class attributes."
+---
+
+`#[derive(GodotClass)]` turns a Rust struct into a Godot class. At library load time, gdext automatically registers all derived classes with the engine — no manual registration required.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Node2D)]
+struct Player {
+    base: Base<Node2D>,
+}
+```
+
+---
+
+## `#[class(...)]` options
+
+These go on the struct itself, inside `#[class(...)]`.
+
+### `base = T`
+
+Sets the Godot base class. If omitted, the default is `RefCounted` (same as GDScript). Singletons default to `Object`.
+
+```rust
+#[derive(GodotClass)]
+#[class(init, base=Sprite2D)]
+struct Player {
+    base: Base<Sprite2D>,
+}
+```
+
+To access base class methods from Rust, add a field of type `Base<T>` and call `self.base()` / `self.base_mut()`.
+
+### `init`
+
+Auto-generates a no-argument `init()` constructor. Each field is initialized with `Default::default()`, except `Base<T>` (handled by gdext) and fields with an explicit `#[init(...)]` attribute.
+
+```rust
+#[derive(GodotClass)]
+#[class(init)]
+struct Pickup {
+    value: i32, // initialized via Default (= 0)
+}
+```
+
+### `no_init`
+
+Marks the class as non-instantiable from Godot. GDScript cannot call `.new()` on it. You must not also annotate `init` — the two are mutually exclusive.
+
+```rust
+#[derive(GodotClass)]
+#[class(no_init)]
+struct InternalData {
+    payload: Vec<u8>,
+}
+```
+
+<Note>
+  Simply omitting both `init` and `no_init` — without providing a manual
+  `init()` in a `#[godot_api]` block — is a compile error.
+</Note>
+
+### `tool`
+
+Runs the class's lifecycle methods (`ready`, `process`, etc.) in the editor. Equivalent to GDScript's `@tool`. Required when writing editor plugins.
+
+```rust
+#[derive(GodotClass)]
+#[class(init, tool, base=Node)]
+struct LevelPreview {
+    base: Base<Node>,
+}
+```
+
+### `rename = "Name"`
+
+Overrides the name Godot sees for this class. Useful when two Rust modules define structs with the same name.
+
+```rust
+mod enemy {
+    use godot::prelude::*;
+
+    #[derive(GodotClass)]
+    #[class(init, rename = "ForestEnemy")]
+    pub struct Enemy {}
+}
+```
+
+### `editor_plugin`
+
+Classes that inherit `EditorPlugin` are automatically instantiated and registered in the editor when the extension loads. Mark the class with `#[class(tool)]` as well so its code actually runs in the editor.
+
+```rust
+#[derive(GodotClass)]
+#[class(tool, base=EditorPlugin)]
+struct MyPlugin {
+    base: Base<EditorPlugin>,
+}
+```
+
+<Note>
+  You do not need to enable the plugin through Godot's **Create New Plugin**
+  dialog. Defining a class that inherits `EditorPlugin` is enough.
+</Note>
+
+### `singleton`
+
+Registers a non-refcounted class as an engine singleton, accessible from any thread via `MySingleton::singleton()`. The class must have an `init` constructor. The default base becomes `Object`.
+
+```rust
+#[derive(GodotClass)]
+#[class(init, singleton)]
+struct GameSettings {
+    volume: f32,
+    base: Base<Object>,
+}
+```
+
+### `internal`
+
+Registers the class with Godot but hides it from the editor's class picker and generated documentation. Classes whose names start with `"Editor"` must use this flag.
+
+```rust
+#[derive(GodotClass)]
+#[class(base=Node, init, internal)]
+pub struct EditorHelper {
+    base: Base<Node>,
+}
+```
+
+---
+
+## `#[init(...)]` field attributes
+
+These go on individual struct fields when `#[class(init)]` is active.
+
+### `#[init(val = expr)]`
+
+Initializes the field to `expr` instead of `Default::default()`. The expression is evaluated on each construction. Complex expressions containing bare commas must be wrapped in parentheses.
+
+```rust
+#[derive(GodotClass)]
+#[class(init)]
+struct Enemy {
+    #[init(val = 100)]
+    hitpoints: i32,
+
+    #[init(val = (Vec::<i32>::new()))] // parentheses required for bare comma inside <>
+    history: Vec<i32>,
+}
+```
+
+### `#[init(node = "Path")]`
+
+Populates an `OnReady<Gd<T>>` field with a node found at the given scene-tree path, resolved when `_ready()` is called. The path is relative to the owning node.
+
+```rust
+#[derive(GodotClass)]
+#[class(init, base=Node)]
+struct HUD {
+    base: Base<Node>,
+
+    #[init(node = "HealthBar")]
+    health_bar: OnReady<Gd<ProgressBar>>,
+}
+```
+
+### `#[init(default)]`
+
+Explicitly uses `Default::default()` for a field. This is the fallback behavior and is rarely needed, but can be useful for clarity or to silence lint warnings.
+
+---
+
+## `#[var]` and `#[export]` field attributes
+
+These make fields visible to GDScript and the editor without requiring a `#[godot_api]` block.
+
+| Attribute | Description |
+|-----------|-------------|
+| `#[var]` | Expose field as a GDScript property (get/set). Not shown in the Inspector. |
+| `#[export]` | Like `#[var]`, but also shown in the Inspector. Implies a default `#[var]`. |
+
+```rust
+#[derive(GodotClass)]
+#[class(init)]
+struct Item {
+    #[var]
+    internal_id: i64,
+
+    #[export]
+    display_name: GString,
+}
+```
+
+See also the `#[export(...)]` variants that mirror GDScript's `@export_range`, `@export_flags`, `@export_enum`, etc.
+
+---
+
+## Inside `#[godot_api]` blocks
+
+The following attributes are used on items inside `impl` blocks annotated with `#[godot_api]`.
+
+### `#[func]`
+
+Exposes a method to Godot so it can be called from GDScript. Methods without a `self` receiver become static functions.
+
+```rust
+#[godot_api]
+impl Player {
+    #[func]
+    fn heal(&mut self, amount: i32) {
+        self.hitpoints += amount;
+    }
+}
+```
+
+### `#[signal]`
+
+Declares a Godot signal. The macro generates a type-safe `signals()` API. The class must have a `Base<T>` field.
+
+```rust
+#[godot_api]
+impl Player {
+    #[signal]
+    fn damage_taken(amount: i32);
+}
+```
+
+### `#[constant]`
+
+Exposes an associated constant to Godot and GDScript.
+
+```rust
+#[godot_api]
+impl Player {
+    #[constant]
+    const MAX_HP: i32 = 100;
+}
+```
+
+---
+
+## Complete example
+
+```rust
+use godot::classes::{ISprite2D, ProgressBar, Sprite2D};
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Sprite2D)]
+struct Player {
+    base: Base<Sprite2D>,
+
+    #[init(val = 100)]
+    hitpoints: i32,
+
+    #[init(node = "Ui/HealthBar")]
+    health_bar: OnReady<Gd<ProgressBar>>,
+}
+
+#[godot_api]
+impl ISprite2D for Player {
+    fn ready(&mut self) {
+        self.health_bar.set_max(self.hitpoints as f64);
+    }
+}
+
+#[godot_api]
+impl Player {
+    #[signal]
+    fn damage_taken(amount: i32);
+
+    #[func]
+    fn take_damage(&mut self, damage: i32) {
+        self.hitpoints -= damage;
+        self.signals().damage_taken().emit(damage);
+        if self.hitpoints <= 0 {
+            self.base_mut().queue_free();
+        }
+    }
+
+    #[constant]
+    const MAX_HP: i32 = 100;
+}
+```

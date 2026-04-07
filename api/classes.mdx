@@ -1,0 +1,185 @@
+---
+title: "godot::classes"
+description: "Auto-generated Godot engine class bindings available in godot::classes."
+---
+
+`godot::classes` contains Rust bindings for every class in the Godot engine API. The bindings are generated at compile time from the GDExtension API specification and mirror the class hierarchy you would use in GDScript.
+
+```rust
+use godot::classes::{Node, Sprite2D, AnimationPlayer};
+use godot::classes::{INode, ISprite2D};  // interface traits
+```
+
+Most classes are also re-exported via `godot::prelude` — see [godot::prelude](/api/prelude) for the short list included there.
+
+---
+
+## Interface traits (I-traits)
+
+For every Godot class `Foo`, gdext generates a corresponding trait `IFoo`. Implementing `IFoo` on your struct lets you override the virtual methods that Godot calls during the object lifecycle.
+
+```rust
+use godot::classes::{Node, INode};
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Node)]
+struct MyNode {
+    base: Base<Node>,
+}
+
+#[godot_api]
+impl INode for MyNode {
+    fn ready(&mut self) {
+        godot_print!("MyNode is ready!");
+    }
+
+    fn process(&mut self, delta: f64) {
+        // called every frame
+    }
+}
+```
+
+Common virtual methods available through I-traits:
+
+| Method | Description |
+|--------|-------------|
+| `ready()` | Called when the node enters the scene tree for the first time |
+| `process(delta)` | Called every frame |
+| `physics_process(delta)` | Called every physics tick |
+| `input(event)` | Called for input events |
+| `enter_tree()` | Called when the node enters the scene tree |
+| `exit_tree()` | Called when the node leaves the scene tree |
+
+---
+
+## Using classes as a base
+
+Specify the base class with the `#[class(base = ...)]` attribute and store it in a `Base<T>` field:
+
+```rust
+use godot::classes::{CharacterBody2D, ICharacterBody2D};
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=CharacterBody2D)]
+struct KinematicPlayer {
+    base: Base<CharacterBody2D>,
+}
+
+#[godot_api]
+impl ICharacterBody2D for KinematicPlayer {
+    fn physics_process(&mut self, delta: f64) {
+        self.base_mut().move_and_slide();
+    }
+}
+```
+
+---
+
+## Runtime type dispatch with `match_class`
+
+`match_class` lets you dispatch to different code paths based on the runtime type of a Godot object, similar to a `match` expression:
+
+```rust
+use godot::classes::{Node, Node2D, Node3D};
+use godot::prelude::*;
+
+fn describe(node: Gd<Node>) {
+    match_class! { node,
+        x: Node2D => godot_print!("2D node at {}", x.get_position()),
+        x: Node3D => godot_print!("3D node at {}", x.get_position()),
+        _ => godot_print!("some other node"),
+    }
+}
+```
+
+---
+
+## Common classes reference
+
+### Scene tree and nodes
+
+| Class | Description |
+|-------|-------------|
+| `Node` | Base class for all scene tree nodes |
+| `Node2D` | Base for 2D nodes; has position, rotation, scale |
+| `Node3D` | Base for 3D nodes |
+| `SceneTree` | Manages the active scene hierarchy |
+| `Viewport` | Rendering viewport; root of a scene |
+| `Window` | Top-level window |
+
+### 2D gameplay
+
+| Class | Description |
+|-------|-------------|
+| `Sprite2D` | 2D texture display |
+| `AnimatedSprite2D` | Sprite with frame animation |
+| `CharacterBody2D` | Physics body for kinematic characters |
+| `RigidBody2D` | Physics body driven by the physics engine |
+| `Area2D` | Detects overlapping bodies and areas |
+| `StaticBody2D` | Immovable physics body |
+| `CollisionShape2D` | Attaches a collision shape to a physics body |
+| `Camera2D` | 2D camera |
+| `TileMap` | Grid-based 2D map using tiles |
+
+### 3D gameplay
+
+| Class | Description |
+|-------|-------------|
+| `MeshInstance3D` | Renders a 3D mesh |
+| `CharacterBody3D` | Kinematic character physics body |
+| `RigidBody3D` | Physics-driven 3D body |
+| `Area3D` | 3D overlap detection |
+| `CollisionShape3D` | Attaches a collision shape in 3D |
+| `Camera3D` | 3D perspective or orthographic camera |
+| `DirectionalLight3D` | Sun-like directional light |
+| `OmniLight3D` | Point light |
+
+### UI
+
+| Class | Description |
+|-------|-------------|
+| `Control` | Base class for all UI elements |
+| `Label` | Displays text |
+| `Button` | Clickable button |
+| `LineEdit` | Single-line text input |
+| `TextEdit` | Multi-line text editor |
+| `ProgressBar` | Visual progress indicator |
+| `Panel` | Styled rectangular panel |
+| `VBoxContainer` | Vertical layout container |
+| `HBoxContainer` | Horizontal layout container |
+
+### Resources and assets
+
+| Class | Description |
+|-------|-------------|
+| `Resource` | Base class for serializable assets |
+| `RefCounted` | Base class for reference-counted objects |
+| `Object` | Root of the Godot class hierarchy |
+| `PackedScene` | Serialized scene that can be instantiated |
+
+### Animation and audio
+
+| Class | Description |
+|-------|-------------|
+| `AnimationPlayer` | Plays keyframe animations |
+| `AnimationTree` | State-machine–based animation blending |
+| `AudioStreamPlayer` | Plays audio (non-positional) |
+| `AudioStreamPlayer2D` | Plays audio with 2D positional attenuation |
+| `AudioStreamPlayer3D` | Plays audio with 3D positional attenuation |
+
+---
+
+## Experimental APIs
+
+Some classes are gated behind the `experimental-godot-api` Cargo feature because Godot marks them unstable:
+
+```toml
+[dependencies]
+godot = { version = "...", features = ["experimental-godot-api"] }
+```
+
+<Warning>
+Experimental APIs may change at any Godot minor release. Enable this feature only if you accept possible breaking changes at compile time or runtime.
+</Warning>

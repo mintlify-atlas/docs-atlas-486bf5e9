@@ -1,0 +1,227 @@
+---
+title: "godot::obj"
+description: "Types and traits for working with Godot objects: Gd<T>, guards, traits, and more."
+---
+
+`godot::obj` is the core module for interacting with Godot objects from Rust. It provides the smart pointer `Gd<T>`, borrow guards, field wrapper types, and the traits that govern the object system.
+
+```rust
+use godot::obj::{Gd, Base, OnReady, GodotClass, Inherits, NewAlloc, NewGd};
+// Most symbols are also available via:
+use godot::prelude::*;
+```
+
+---
+
+## `Gd<T>` — the main smart pointer
+
+`Gd<T>` is a reference-counted pointer to a Godot object. It is the primary way to hold and pass Godot objects in Rust.
+
+```rust
+let node: Gd<Node3D> = Node3D::new_alloc();
+let label: Gd<Label>  = load("res://ui/label.tscn");
+```
+
+### Key methods
+
+| Method | Description |
+|--------|-------------|
+| `bind()` | Immutably borrows the user data; returns `GdRef<T>` |
+| `bind_mut()` | Mutably borrows the user data; returns `GdMut<T>` |
+| `free()` | Manually frees the object (for non-reference-counted types) |
+| `instance_id()` | Returns the `InstanceId` for this object |
+| `is_instance_valid()` | Returns `true` if the underlying object is alive |
+| `cast::<U>()` | Upcasts or downcasts; panics on failure |
+| `try_cast::<U>()` | Fallible cast; returns `Result<Gd<U>, Gd<T>>` |
+| `clone()` | Clones the pointer (increments the ref count) |
+| `upcast::<U>()` | Upcasts to a parent class (always infallible) |
+
+```rust
+let mut player: Gd<KinematicPlayer> = ...;
+
+// Borrow the Rust user data
+{
+    let p = player.bind();
+    godot_print!("health = {}", p.health);
+}
+
+// Mutably borrow
+{
+    let mut p = player.bind_mut();
+    p.health -= 10;
+}
+
+// Cast to base
+let node: Gd<Node> = player.upcast::<Node>();
+```
+
+<Warning>
+`bind()` and `bind_mut()` follow Rust borrow rules. Holding a `GdMut` while calling any engine function that might re-enter Rust code can cause a runtime panic (in balanced mode) or undefined behavior (in disengaged mode).
+</Warning>
+
+---
+
+## `GdRef<T>` and `GdMut<T>` — borrow guards
+
+| Type | Obtained from | Access |
+|------|--------------|--------|
+| `GdRef<T>` | `gd.bind()` | `Deref<Target = T>` — read-only |
+| `GdMut<T>` | `gd.bind_mut()` | `DerefMut<Target = T>` — read-write |
+
+Both guards release the borrow when they drop.
+
+---
+
+## `Base<T>` — access to the base class
+
+Every class that inherits from a Godot class must store a `Base<T>` field. It gives access to the inherited engine methods.
+
+```rust
+#[derive(GodotClass)]
+#[class(init, base=Node2D)]
+struct MySprite {
+    base: Base<Node2D>,
+}
+```
+
+The `WithBaseField` trait (re-exported as `_` from prelude) exposes:
+
+| Method | Description |
+|--------|-------------|
+| `base()` | Shared reference to the base instance |
+| `base_mut()` | Mutable reference to the base instance |
+| `to_gd()` | Obtain a `Gd<Self>` pointing to this object |
+| `run_deferred(f)` | Schedule a closure to run at the end of the current frame |
+
+```rust
+#[godot_api]
+impl INode2D for MySprite {
+    fn ready(&mut self) {
+        self.base_mut().set_position(Vector2::new(100.0, 200.0));
+    }
+}
+```
+
+---
+
+## `OnReady<T>` — deferred field initialization
+
+`OnReady<T>` wraps a field whose value is not available at construction time but is set up before `ready()` returns. It is typically used to cache a child node reference.
+
+```rust
+#[derive(GodotClass)]
+#[class(base=Node)]
+struct HUD {
+    base: Base<Node>,
+    label: OnReady<Gd<Label>>,
+}
+
+#[godot_api]
+impl INode for HUD {
+    fn ready(&mut self) {
+        self.label = OnReady::from_node(self.base().get_node_as::<Label>("Label"));
+    }
+}
+```
+
+Accessing an `OnReady<T>` field before it has been initialized panics.
+
+---
+
+## `OnEditor<T>` — editor-context initialization
+
+Similar to `OnReady<T>`, but the initialization is intended for use in the Godot editor (tool scripts). The value is available after the editor calls the appropriate lifecycle callback.
+
+---
+
+## `DynGd<T, D>` — dynamic dispatch
+
+`DynGd<T, D>` is a smart pointer that combines a `Gd<T>` with a Rust trait object `D`. It allows dynamic dispatch on user-defined traits without erasing the Godot class.
+
+| Type | Description |
+|------|-------------|
+| `DynGd<T, D>` | Smart pointer with a `dyn D` trait object attached |
+| `DynGdRef<T, D>` | Shared borrow guard for `DynGd` |
+| `DynGdMut<T, D>` | Mutable borrow guard for `DynGd` |
+
+```rust
+let damageable: DynGd<Node, dyn Damageable> = obj.into_dyn();
+damageable.bind().take_damage(10);
+```
+
+Use `#[godot_dyn]` to generate the necessary glue for a trait.
+
+---
+
+## `InstanceId`
+
+A `u64`-based unique identifier for a Godot object. Remains stable for the lifetime of the object.
+
+```rust
+let id: InstanceId = gd.instance_id();
+// Later, retrieve the object from the ID:
+let gd: Gd<Node> = Gd::from_instance_id(id);
+```
+
+---
+
+## Key traits
+
+### `GodotClass`
+
+Marker trait implemented automatically by `#[derive(GodotClass)]`. Required for any type that is registered with the Godot engine.
+
+### `Inherits<Base>`
+
+Expresses that a class inherits from `Base`. Implemented for all class pairs where inheritance holds. Used to enable safe upcasts and downcasts.
+
+### `NewAlloc`
+
+Implemented on classes that are **not** reference-counted. Provides `new_alloc()` to create an object that must be freed manually.
+
+```rust
+let node = Node3D::new_alloc();
+// ... add to scene tree or call node.free()
+```
+
+### `NewGd`
+
+Implemented on reference-counted classes. Provides `new_gd()` to create a reference-counted object.
+
+```rust
+let res = MyResource::new_gd();
+```
+
+### `Singleton`
+
+Implemented for classes that have a global singleton instance. Provides `singleton()` to retrieve it.
+
+```rust
+let engine = Engine::singleton();
+let fps = engine.get_frames_per_second();
+```
+
+### `WithBaseField`
+
+Implemented on your `#[derive(GodotClass)]` struct when it has a `Base<T>` field. Unlocks `base()`, `base_mut()`, `to_gd()`, and `run_deferred()`.
+
+### `WithSignals` and `WithUserSignals`
+
+Provide the `signals()` accessor:
+
+| Trait | `signals()` receiver | Use case |
+|-------|---------------------|----------|
+| `WithSignals` | `gd.signals()` | Access signals through a `Gd<T>` |
+| `WithUserSignals` | `self.signals()` | Access signals from within `&mut self` methods |
+
+```rust
+// From inside a method:
+self.signals().health_changed().emit(self.health);
+
+// From outside via Gd<T>:
+player.signals().health_changed().connect(handler);
+```
+
+### `UserSingleton`
+
+Marks a user-defined class as a global singleton. Provides `singleton()` — usage mirrors `Singleton` for engine classes.

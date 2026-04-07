@@ -1,97 +1,87 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "godot-rust / gdext"
+description: "Rust bindings for Godot 4 — write game logic, editor plugins, and GDExtensions in idiomatic Rust with full type safety and engine API access."
 ---
 
-## Setting up
+**gdext** is a Rust library that integrates the Rust language with Godot 4 via its GDExtension API. It lets you write game classes, custom nodes, editor plugins, and more in Rust — with full access to the same Godot engine API you use in GDScript, but with Rust's type safety, performance, and tooling.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Create your first Godot + Rust project in minutes with a working `Hello World` class.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Project setup" icon="folder-open" href="/project-setup">
+    Configure Cargo, the `.gdextension` file, and Godot project structure.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Core concepts" icon="book" href="/concepts/godot-classes">
+    Learn how to register classes, manage objects, and use Godot's type system from Rust.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/prelude">
+    Browse every public module, type, and macro exported by the `godot` crate.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What you can build
 
-Everything you need to create world-class documentation.
+<CardGroup cols={3}>
+  <Card title="Game logic" icon="gamepad">
+    Replace GDScript with Rust for performance-critical gameplay systems, physics, and AI.
+  </Card>
+  <Card title="Editor plugins" icon="wrench">
+    Build custom inspector widgets, importers, and tools that extend the Godot editor.
+  </Card>
+  <Card title="Shared libraries" icon="puzzle-piece">
+    Package reusable Godot classes as standalone GDExtension libraries for others to use.
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## A taste of gdext
 
-## Need inspiration?
+```rust
+use godot::classes::{ISprite2D, Sprite2D};
+use godot::prelude::*;
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+#[derive(GodotClass)]
+#[class(init, base=Sprite2D)]
+struct Player {
+    base: Base<Sprite2D>,
+    #[init(val = 100)]
+    hitpoints: i32,
+}
+
+#[godot_api]
+impl ISprite2D for Player {
+    fn ready(&mut self) {
+        godot_print!("Player ready! HP: {}", self.hitpoints);
+    }
+}
+
+#[godot_api]
+impl Player {
+    #[func]
+    fn take_damage(&mut self, damage: i32) {
+        self.hitpoints -= damage;
+        if self.hitpoints <= 0 {
+            self.base_mut().queue_free();
+        }
+    }
+}
+```
+
+<Steps>
+  <Step title="Add the dependency">
+    Add `godot = "0.5"` to your `Cargo.toml` and set `crate-type = ["cdylib"]`.
+  </Step>
+  <Step title="Register your library">
+    Add `#[gdextension]` on your `ExtensionLibrary` impl to define the entry point.
+  </Step>
+  <Step title="Define classes">
+    Use `#[derive(GodotClass)]` and `#[godot_api]` to register Rust structs as Godot nodes.
+  </Step>
+  <Step title="Run in Godot">
+    Build with `cargo build` and attach your Rust class to any Godot node in the scene tree.
+  </Step>
+</Steps>
+
+<Note>
+  gdext is published on [crates.io](https://crates.io/crates/godot) as the `godot` crate. The current stable release is **v0.5.0**, supporting Godot 4.2 through 4.6.
+</Note>

@@ -1,0 +1,202 @@
+---
+title: "godot::register"
+description: "Registering Rust symbols with Godot: classes, methods, properties, and constants."
+---
+
+`godot::register` provides the macros and types needed to expose your Rust code to Godot. Registered classes, methods, properties, and signals become available in the editor inspector, GDScript, and the scene tree.
+
+```rust
+use godot::prelude::*;
+// GodotClass, godot_api, godot_dyn, Export, Var, PhantomVar are all in prelude
+```
+
+---
+
+## How registration works
+
+At library initialization (triggered by Godot loading your GDExtension), gdext walks all classes that derive `GodotClass` and registers them with the engine. Methods annotated with `#[godot_api]`, signals declared with `#[signal]`, and properties marked with `#[export]` or `#[var]` are all registered in the same pass.
+
+You do not need to call any registration function manually — the `#[gdextension]` entry point handles it.
+
+---
+
+## `#[derive(GodotClass)]`
+
+The `GodotClass` derive macro turns a Rust struct into a Godot class.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Node2D)]
+struct Enemy {
+    #[export]
+    health: i32,
+
+    #[export]
+    speed: f32,
+
+    base: Base<Node2D>,
+}
+```
+
+### `#[class(...)]` options
+
+| Option | Description |
+|--------|-------------|
+| `base = ClassName` | Sets the Godot base class (required unless it is `RefCounted`) |
+| `init` | Auto-generates a no-argument `init()` constructor |
+| `tool` | Runs the class in the editor as a tool script |
+| `rename = "Name"` | Overrides the class name as seen by Godot |
+| `hide` | Hides the class from the Godot class picker |
+| `no_init` | Opts out of any constructor (useful when init would be unsound) |
+
+### Field attributes
+
+| Attribute | Description |
+|-----------|-------------|
+| `#[export]` | Expose field to the editor inspector and GDScript; implies `#[var]` |
+| `#[var]` | Expose field as a Godot property (get/set from GDScript) without editor display |
+| `#[init(val = expr)]` | Set a custom default value for the field |
+
+---
+
+## `#[godot_api]`
+
+The `godot_api` attribute macro marks an `impl` block whose contents should be registered with Godot.
+
+```rust
+#[godot_api]
+impl Enemy {
+    // Exposed as a callable from GDScript
+    #[func]
+    fn take_damage(&mut self, amount: i32) {
+        self.health -= amount;
+        if self.health <= 0 {
+            self.base_mut().queue_free();
+        }
+    }
+
+    // Signal declaration
+    #[signal]
+    fn died();
+
+    // Godot constant
+    #[constant]
+    const MAX_HEALTH: i32 = 100;
+}
+```
+
+You can also use `#[godot_api]` on an I-trait impl block to override virtual methods:
+
+```rust
+#[godot_api]
+impl INode2D for Enemy {
+    fn ready(&mut self) {
+        self.health = Enemy::MAX_HEALTH;
+    }
+
+    fn physics_process(&mut self, delta: f64) {
+        // movement logic
+    }
+}
+```
+
+### Method item attributes
+
+| Attribute | Description |
+|-----------|-------------|
+| `#[func]` | Exposes the method to Godot |
+| `#[signal]` | Declares a signal (no body) |
+| `#[constant]` | Exposes an associated constant to Godot |
+
+---
+
+## `#[godot_dyn]`
+
+`godot_dyn` generates the glue code that lets a Rust trait be used with `DynGd<T, dyn Trait>`. Apply it to the trait impl:
+
+```rust
+trait Damageable {
+    fn take_damage(&mut self, amount: i32);
+}
+
+#[godot_dyn]
+impl Damageable for Enemy {
+    fn take_damage(&mut self, amount: i32) {
+        self.health -= amount;
+    }
+}
+```
+
+After this, you can obtain a `DynGd<Node, dyn Damageable>` from any `Gd<Enemy>`.
+
+---
+
+## `godot::register::property`
+
+The `property` sub-module provides types for fine-grained property control.
+
+### `#[derive(Export)]`
+
+Implements the `Export` trait, allowing a type to appear in the Godot inspector. Combine with `#[derive(Var)]` for full property support.
+
+```rust
+#[derive(GodotConvert, Var, Export)]
+#[godot(via = GString)]
+enum Rarity {
+    Common,
+    Rare,
+    Epic,
+}
+```
+
+### `#[derive(Var)]`
+
+Implements the `Var` trait, exposing a type as a readable/writable GDScript property.
+
+### `PhantomVar`
+
+A property descriptor with no backing Rust field — you provide custom getter and setter functions. Useful when the property value is derived or stored elsewhere.
+
+```rust
+#[godot_api]
+impl MyClass {
+    #[var]
+    fn get_computed(&self) -> i32 { self.a + self.b }
+
+    #[var]
+    fn set_computed(&mut self, value: i32) { self.a = value; }
+}
+```
+
+---
+
+## `RpcConfig` (feature: `__codegen-full`)
+
+`RpcConfig` configures multiplayer remote procedure call settings for a method. It is gated behind the `__codegen-full` feature (enabled automatically when targeting a full Godot build).
+
+```rust
+use godot::register::RpcConfig;
+use godot::classes::MultiplayerApi;
+
+// Applied via the #[func(rpc = ...)] attribute on a method
+```
+
+---
+
+## Documentation generation
+
+With the `register-docs` Cargo feature enabled, Rust doc comments are forwarded to Godot and appear in the in-editor help (`F1`). This requires Godot 4.3 or later.
+
+```toml
+[dependencies]
+godot = { version = "...", features = ["register-docs"] }
+```
+
+```rust
+/// Reduces the enemy's health by [param amount].
+/// Emits [signal died] when health reaches zero.
+#[func]
+fn take_damage(&mut self, amount: i32) { ... }
+```

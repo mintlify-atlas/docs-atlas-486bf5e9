@@ -1,0 +1,147 @@
+---
+title: "Signals"
+description: "Declaring, emitting, and connecting type-safe signals in gdext."
+---
+
+gdext provides a type-safe signal API. You declare signals with `#[signal]`, emit them with `.signals().my_signal().emit(...)`, and connect them with a Rust closure — all checked at compile time.
+
+## Declaring signals
+
+Declare signals inside a `#[godot_api]` impl block using the `#[signal]` attribute. The function signature defines the signal's parameter types; the body is ignored.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Node)]
+struct GameManager {
+    base: Base<Node>,
+}
+
+#[godot_api]
+impl GameManager {
+    #[signal]
+    fn score_changed(new_score: i32);
+
+    #[signal]
+    fn player_died(player_name: GString, final_score: i32);
+}
+```
+
+## Emitting signals
+
+Call `.signals()` on `self` (inside the class implementation) to get a handle to all declared signals, then call `.emit(...)` with the matching arguments.
+
+The `WithUserSignals` trait (included in `godot::prelude::*`) provides `self.signals()` inside the class:
+
+```rust
+#[godot_api]
+impl GameManager {
+    #[func]
+    fn add_score(&mut self, points: i32) {
+        self.signals().score_changed().emit(points);
+    }
+
+    #[func]
+    fn end_game(&mut self, name: GString, score: i32) {
+        self.signals().player_died().emit(name, score);
+    }
+}
+```
+
+## Connecting signals
+
+Use `.signals()` on a `Gd<T>` reference (outside the class) to connect a Rust closure. The `WithSignals` trait (also in `godot::prelude::*`) provides `gd.signals()`:
+
+```rust
+let mut manager: Gd<GameManager> = get_manager();
+
+manager.signals().score_changed().connect(|new_score| {
+    godot_print!("Score updated: {new_score}");
+});
+
+manager.signals().player_died().connect(|name, score| {
+    godot_print!("{name} died with score {score}");
+});
+```
+
+<Note>
+Closure-based connections capture their environment by value. If you need to reference another Godot object inside the closure, clone the `Gd<T>` before capturing it.
+</Note>
+
+## Connecting engine signals
+
+The same API applies to signals on built-in engine classes. Access them through `.signals()` on any `Gd<T>`:
+
+```rust
+use godot::classes::{Node, ProgressBar};
+use godot::prelude::*;
+
+// Connect to a ProgressBar's built-in value_changed signal
+let health_bar: Gd<ProgressBar> = get_health_bar();
+health_bar.signals().value_changed().connect(|hp| {
+    godot_print!("Health changed to: {hp}");
+});
+
+// Connect to a Node's child_entered_tree signal
+let node: Gd<Node> = get_node();
+node.signals().child_entered_tree().connect(|child| {
+    godot_print!("Child added: {}", child.get_name());
+});
+```
+
+This is demonstrated in the Player example from the readme:
+
+```rust
+#[godot_api]
+impl ISprite2D for Player {
+    fn ready(&mut self) {
+        self.health_bar.set_max(self.hitpoints as f64);
+        self.health_bar.set_value(self.hitpoints as f64);
+
+        // Connect type-safe signal
+        self.health_bar.signals().value_changed().connect(|hp| {
+            godot_print!("Health changed to: {hp}");
+        });
+    }
+}
+```
+
+## Signal traits
+
+| Trait | Provided by | Provides |
+|---|---|---|
+| `WithUserSignals` | `godot::prelude::*` | `self.signals()` — access signals from within the class |
+| `WithSignals` | `godot::prelude::*` | `gd.signals()` — access signals from an external `Gd<T>` |
+
+Both traits are re-exported via `godot::prelude::*`, so no additional imports are required when using the prelude.
+
+## Complete example
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Node)]
+struct GameManager {
+    base: Base<Node>,
+}
+
+#[godot_api]
+impl GameManager {
+    #[signal]
+    fn score_changed(new_score: i32);
+
+    #[func]
+    fn add_score(&mut self, points: i32) {
+        self.signals().score_changed().emit(points);
+    }
+}
+
+// Somewhere else in your code:
+fn setup(mut manager: Gd<GameManager>) {
+    manager.signals().score_changed().connect(|score| {
+        godot_print!("Score: {score}");
+    });
+}
+```

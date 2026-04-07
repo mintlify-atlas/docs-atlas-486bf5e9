@@ -1,0 +1,257 @@
+---
+title: "Built-in types"
+description: "Godot built-in types in Rust: vectors, strings, colors, arrays, dictionaries, and variants."
+---
+
+The `godot::builtin` module (re-exported via `godot::prelude`) provides Rust equivalents of all Godot built-in types. Unlike Godot classes, built-in types are **value types**: stack-allocated, `Copy` or `Clone`, and require no `Gd<T>` pointer.
+
+<Tabs>
+  <Tab title="Geometry">
+
+## Vectors
+
+Godot provides 2D, 3D, and 4D vector types in floating-point and integer variants:
+
+| Type | Fields | Use |
+|---|---|---|
+| `Vector2` | `.x`, `.y` | 2D positions, directions, velocities |
+| `Vector2i` | `.x`, `.y` | 2D integer coordinates, tile positions |
+| `Vector3` | `.x`, `.y`, `.z` | 3D positions and directions |
+| `Vector3i` | `.x`, `.y`, `.z` | 3D integer coordinates |
+| `Vector4` | `.x`, `.y`, `.z`, `.w` | Homogeneous coordinates, shader data |
+| `Vector4i` | `.x`, `.y`, `.z`, `.w` | 4D integer data |
+
+All vector types support standard arithmetic operators and comparison:
+
+```rust
+let pos = Vector2::new(10.0, 20.0);
+let offset = Vector2::new(5.0, 0.0);
+let new_pos = pos + offset;     // Vector2::new(15.0, 20.0)
+let scaled = pos * 2.0;         // Vector2::new(20.0, 40.0)
+let length = pos.length();      // f32
+
+let tile = Vector2i::new(3, 7);
+let neighbor = tile + Vector2i::new(1, 0); // Vector2i::new(4, 7)
+```
+
+## Rectangles
+
+| Type | Fields | Use |
+|---|---|---|
+| `Rect2` | `.position: Vector2`, `.size: Vector2` | 2D floating-point rectangle |
+| `Rect2i` | `.position: Vector2i`, `.size: Vector2i` | 2D integer rectangle (pixels, tiles) |
+
+```rust
+let rect = Rect2::new(Vector2::new(0.0, 0.0), Vector2::new(100.0, 50.0));
+let contains = rect.has_point(Vector2::new(50.0, 25.0)); // true
+```
+
+## Transforms
+
+| Type | Description |
+|---|---|
+| `Transform2D` | 2D affine transform (rotation, scale, translation) |
+| `Transform3D` | 3D affine transform (basis + origin) |
+| `Basis` | 3×3 rotation/scale matrix |
+| `Quaternion` | Unit quaternion for 3D rotation |
+
+```rust
+let t = Transform2D::IDENTITY;
+let rotated = t.rotated(std::f32::consts::FRAC_PI_4); // rotate 45°
+
+let q = Quaternion::from_euler(Vector3::new(0.0, std::f32::consts::PI, 0.0));
+let v = Vector3::new(1.0, 0.0, 0.0);
+let rotated_v = q * v;
+```
+
+## Plane and AABB
+
+```rust
+// Plane: defined by a normal and distance from origin
+let plane = Plane::new(Vector3::new(0.0, 1.0, 0.0), 0.0);
+let is_above = plane.is_point_over(Vector3::new(0.0, 1.0, 0.0)); // true
+
+// Aabb: axis-aligned bounding box in 3D space
+let aabb = Aabb::new(Vector3::new(-1.0, -1.0, -1.0), Vector3::new(2.0, 2.0, 2.0));
+let intersects = aabb.intersects(Aabb::new(Vector3::ZERO, Vector3::ONE));
+```
+
+  </Tab>
+  <Tab title="Color">
+
+## Color
+
+`Color` represents an RGBA color with `f32` components in the `[0.0, 1.0]` range.
+
+```rust
+// Construction
+let red   = Color::from_rgb(1.0, 0.0, 0.0);
+let green = Color::from_rgba(0.0, 1.0, 0.0, 0.5); // semi-transparent
+let blue  = Color::from_hsv(0.667, 1.0, 1.0);
+
+// Named constants
+let white       = Color::WHITE;
+let black       = Color::BLACK;
+let transparent = Color::TRANSPARENT;
+
+// Field access
+let r: f32 = red.r;
+let a: f32 = red.a;
+
+// Blending
+let mixed = red.lerp(green, 0.5);
+
+// HTML hex
+let from_hex = Color::from_html("ff8800").unwrap();
+let as_hex: String = red.to_html(false); // "ff0000"
+```
+
+<Note>
+When Godot is compiled with `double-precision`, vectors and colors use `f64` instead of `f32`. Enable the `double-precision` Cargo feature to match. The `real` type alias always resolves to the active precision.
+</Note>
+
+  </Tab>
+  <Tab title="Strings">
+
+## GString
+
+`GString` is Godot's UTF-32 heap-allocated string type. Use it for string data that crosses the Rust–Godot boundary.
+
+```rust
+// Construction
+let s: GString = "hello".into();
+let s2 = GString::from("world");
+
+// Round-trip with Rust String
+let rust_str: String = s.to_string();
+let back: GString = rust_str.into();
+
+// Common operations
+let upper = s.to_upper();
+let len = s.len();
+let contains = s.contains("ell");
+```
+
+## StringName
+
+`StringName` is an interned, immutable identifier. More efficient than `GString` for repeated comparisons (method names, signal names, class names) because interned strings compare by pointer.
+
+```rust
+let name = StringName::from("MyClass");
+```
+
+## NodePath
+
+`NodePath` represents a path through the scene tree, such as `"Player/Sprite2D"` or `"../UI/HealthBar"`.
+
+```rust
+let path = NodePath::from("Ui/HealthBar");
+let parent_relative = NodePath::from("../Sibling");
+```
+
+  </Tab>
+  <Tab title="Collections">
+
+## Array
+
+`Array<T>` is a typed dynamic array. The element type must implement `GodotConvert`.
+
+```rust
+// Manual construction
+let mut arr: Array<i32> = Array::new();
+arr.push(1);
+arr.push(2);
+arr.push(3);
+
+// Macro shorthand
+let arr2 = array![1, 2, 3]; // Array<i32>
+
+// Access and iteration
+let first: i32 = arr.get(0).unwrap();
+for val in arr.iter_shared() {
+    godot_print!("{val}");
+}
+```
+
+<Note>
+Untyped `Array<Variant>` is still available for heterogeneous arrays passed through Godot's generic APIs.
+</Note>
+
+## Dictionary
+
+`Dictionary<K, V>` is a typed key-value map. Both key and value types must implement `GodotConvert`.
+
+```rust
+// Manual construction
+let mut dict: Dictionary<GString, i32> = Dictionary::new();
+dict.insert("score".into(), 100);
+dict.insert("level".into(), 5);
+
+// Macro shorthand (v0.5)
+let dict2 = dict! { "score" => 100 };
+
+// Lookup
+let score: Option<i32> = dict.get("score".into());
+```
+
+## Packed arrays
+
+Packed arrays store values contiguously in memory, making them efficient for passing large amounts of data to the engine (meshes, audio, etc.).
+
+| Type | Element |
+|---|---|
+| `PackedByteArray` | `u8` |
+| `PackedInt32Array` | `i32` |
+| `PackedInt64Array` | `i64` |
+| `PackedFloat32Array` | `f32` |
+| `PackedFloat64Array` | `f64` |
+| `PackedStringArray` | `GString` |
+| `PackedVector2Array` | `Vector2` |
+| `PackedVector3Array` | `Vector3` |
+| `PackedColorArray` | `Color` |
+
+```rust
+let mut bytes = PackedByteArray::new();
+bytes.push(0xDE);
+bytes.push(0xAD);
+
+let floats = PackedFloat32Array::from(&[1.0f32, 2.0, 3.0]);
+```
+
+  </Tab>
+  <Tab title="Variant & conversions">
+
+## Variant
+
+`Variant` is a dynamic union type that can hold any Godot value: integers, floats, strings, vectors, objects, arrays, and more. It is used by `Object::get()`, `Object::set()`, signals, and other generic engine APIs.
+
+```rust
+// Wrapping values
+let v_int = 42i64.to_variant();
+let v_str = GString::from("hello").to_variant();
+let v_vec = Vector2::new(1.0, 2.0).to_variant();
+
+// Unwrapping
+let i: i64 = v_int.to::<i64>();
+
+// Type checking
+let ty: VariantType = v_int.get_type(); // VariantType::Int
+```
+
+## ToGodot / FromGodot
+
+All types that cross the Rust–Godot boundary implement `ToGodot` and `FromGodot`. These traits power `#[func]` parameter and return type conversions as well as `Variant` boxing.
+
+```rust
+// ToGodot: Rust -> Godot
+let v: Variant = 42i64.to_variant();
+let gs: GString = "hi".to_godot();
+
+// FromGodot: Godot -> Rust
+let i: i64 = v.to::<i64>();
+```
+
+For your own types, derive `GodotConvert`, `Var`, and `Export` to participate in the property system. See [Properties and exports](/concepts/properties-exports) for details.
+
+  </Tab>
+</Tabs>

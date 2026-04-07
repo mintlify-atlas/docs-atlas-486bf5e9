@@ -1,0 +1,173 @@
+---
+title: "GDScript interop"
+description: "Calling Rust from GDScript and GDScript from Rust."
+---
+
+Rust classes registered with gdext are first-class Godot nodes. You can attach them to scene nodes in the editor, reference them from GDScript, and call methods or access properties across the language boundary without any extra glue.
+
+## Calling Rust from GDScript
+
+Any method marked `#[func]` on a `GodotClass` is callable from GDScript by name.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Node2D)]
+struct Player {
+    base: Base<Node2D>,
+
+    #[var]
+    health: i32,
+}
+
+#[godot_api]
+impl Player {
+    #[func]
+    fn take_damage(&mut self, amount: i32) {
+        self.health -= amount;
+        godot_print!("Health: {}", self.health);
+    }
+}
+```
+
+```gdscript
+var player = $Player   # Player is a Rust GodotClass
+player.take_damage(25)
+print(player.health)
+```
+
+## Exposing properties with `#[var]` and `#[export]`
+
+- `#[var]` makes a field readable and writable from GDScript.
+- `#[export]` does the same and also shows the field in the Inspector.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Node2D)]
+struct Enemy {
+    base: Base<Node2D>,
+
+    #[export]
+    max_health: i32,
+
+    #[var]
+    current_health: i32,
+}
+```
+
+```gdscript
+var enemy = $Enemy
+print(enemy.max_health)    # readable from Inspector assignment
+enemy.current_health = 50  # readable/writable at runtime
+```
+
+## Calling GDScript from Rust
+
+Use `obj.call("method_name", &[args...])` to call a method by name on any `Gd<T>`. Arguments are passed as `Variant` slices.
+
+```rust
+use godot::prelude::*;
+
+fn call_gdscript(mut obj: Gd<Node>) {
+    // Call a method with no arguments
+    let result = obj.call("get_score", &[]);
+    let score: i32 = result.to::<i32>().unwrap_or(0);
+    godot_print!("Score: {}", score);
+
+    // Call a method with arguments
+    let name = GString::from("player");
+    obj.call("set_player_name", &[name.to_variant()]);
+}
+```
+
+<Note>
+`call` bypasses compile-time type checking. Prefer defining a Rust interface via `#[func]` and calling it through a typed `Gd<T>` when possible.
+</Note>
+
+## The `Callable` type
+
+`Callable` represents a reference to a method, useful for connecting signals across the language boundary.
+
+```rust
+use godot::prelude::*;
+
+fn connect_signal(mut emitter: Gd<Node>, receiver: Gd<Node>) {
+    let callable = receiver.callable("on_event");
+    emitter.connect("some_signal", &callable);
+}
+```
+
+In GDScript, callables can be passed to Rust methods that accept `Callable`:
+
+```gdscript
+node.connect("ready", Callable(self, "_on_ready"))
+```
+
+## Emitting and connecting signals cross-language
+
+Signals defined on Rust types are accessible from GDScript, and vice versa.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Node)]
+struct EventBus {
+    base: Base<Node>,
+}
+
+#[godot_api]
+impl EventBus {
+    #[signal]
+    fn player_died(player_name: GString);
+}
+```
+
+```gdscript
+# Connect in GDScript
+event_bus.player_died.connect(_on_player_died)
+
+func _on_player_died(player_name: String):
+    print("Player died: ", player_name)
+```
+
+Emit the signal from Rust:
+
+```rust
+use godot::prelude::*;
+
+#[godot_api]
+impl EventBus {
+    #[func]
+    fn report_death(&mut self, name: GString) {
+        self.signals().player_died().emit(name);
+    }
+}
+```
+
+## Type mapping
+
+The table below shows how types map between Rust and GDScript.
+
+| Rust type | GDScript type |
+|---|---|
+| `i32` / `i64` | `int` |
+| `f32` / `f64` | `float` |
+| `bool` | `bool` |
+| `GString` | `String` |
+| `StringName` | `StringName` |
+| `Vector2` | `Vector2` |
+| `Vector3` | `Vector3` |
+| `Color` | `Color` |
+| `Gd<T>` | object of type `T` |
+| `Array<T>` | `Array` |
+| `Dictionary` | `Dictionary` |
+| `Variant` | `Variant` (untyped) |
+| `Option<Gd<T>>` | nullable object |
+
+<Tip>
+When a GDScript function returns an untyped `Variant`, use `.to::<T>()` in Rust to attempt a typed conversion, or `.try_to::<T>()` for a fallible version that does not panic.
+</Tip>

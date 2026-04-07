@@ -1,0 +1,143 @@
+---
+title: "Scenes and nodes"
+description: "Working with the Godot scene tree: finding nodes, instantiating scenes, and managing children."
+---
+
+This guide covers how to work with the Godot scene tree from Rust using gdext: finding and typing nodes, instantiating packed scenes, managing children, and responding to tree signals.
+
+## Getting a typed node
+
+Use `get_node_as::<T>` on `self.base()` to retrieve a child node and cast it to the expected type in one step. The path follows Godot's standard node path syntax.
+
+```rust
+use godot::prelude::*;
+
+// Get a child node typed as ProgressBar
+let health_bar = self.base().get_node_as::<ProgressBar>("UI/HealthBar");
+```
+
+If the node does not exist or the cast fails, `get_node_as` panics. Use `try_get_node_as` if you want to handle failure gracefully.
+
+```rust
+// Non-panicking variant
+if let Some(bar) = self.base().try_get_node_as::<ProgressBar>("UI/HealthBar") {
+    // use bar
+}
+```
+
+## Instantiating a packed scene
+
+Load a `.tscn` file as a `PackedScene`, then call `instantiate_as::<T>()` to get a typed `Gd<T>`.
+
+```rust
+use godot::prelude::*;
+use godot::classes::PackedScene;
+
+let scene: Gd<PackedScene> = load("res://enemy.tscn");
+let enemy = scene.instantiate_as::<Enemy>();
+self.base_mut().add_child(&enemy);
+```
+
+`load` panics if the resource is missing or the wrong type. Use `try_load` for a fallible version:
+
+```rust
+use godot::prelude::*;
+use godot::classes::PackedScene;
+
+if let Ok(scene) = try_load::<PackedScene>("res://enemy.tscn") {
+    let enemy = scene.instantiate_as::<Enemy>();
+    self.base_mut().add_child(&enemy);
+}
+```
+
+## Adding and removing children
+
+`add_child` attaches a node to the tree. `queue_free` schedules a node for removal at the end of the current frame.
+
+```rust
+use godot::prelude::*;
+
+// Add a node as a child
+self.base_mut().add_child(&some_node);
+
+// Remove a node at end of frame
+some_node.queue_free();
+```
+
+<Note>
+`queue_free` is safe to call even if the node has already been freed. Freeing a node also frees all of its children.
+</Note>
+
+## The `OnReady` pattern
+
+`OnReady<Gd<T>>` defers node lookup until `_ready` runs. Use `#[init(node = "Path")]` to bind it to a path automatically, avoiding manual `get_node_as` calls in `_ready`.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Node2D)]
+struct Level {
+    base: Base<Node2D>,
+
+    #[init(node = "Player")]
+    player: OnReady<Gd<Player>>,
+
+    #[init(node = "UI/HealthBar")]
+    health_bar: OnReady<Gd<ProgressBar>>,
+}
+```
+
+After `_ready`, you can dereference `self.player` directly — it behaves like `Gd<Player>`.
+
+## Accessing `SceneTree`
+
+`SceneTree` is available from any node through `get_tree()`. Use it to change scenes, pause the game, or query the tree.
+
+```rust
+use godot::prelude::*;
+
+fn switch_scene(&self) {
+    let mut tree = self.base().get_tree().unwrap();
+    tree.change_scene_to_file("res://main_menu.tscn");
+}
+```
+
+## Connecting to tree signals
+
+Connect to `child_entered_tree` or `tree_entered` to react to scene tree events. Use `connect` with a `Callable`.
+
+```rust
+use godot::prelude::*;
+
+fn setup_signals(&mut self) {
+    let callable = self.base().callable("on_child_entered");
+    self.base_mut()
+        .connect("child_entered_tree", &callable);
+}
+
+#[func]
+fn on_child_entered(&self, node: Gd<Node>) {
+    godot_print!("Node entered tree: {}", node.get_name());
+}
+```
+
+## Runtime type dispatch with `match_class`
+
+`match_class` lets you branch on a node's concrete type at runtime, similar to a match expression on an enum.
+
+```rust
+use godot::prelude::*;
+
+fn handle_node(node: Gd<Node>) {
+    match_class!(node,
+        x: Enemy => { x.take_damage(10); },
+        x: Player => { x.heal(5); },
+        x => { godot_print!("Unknown node: {:?}", x); },
+    );
+}
+```
+
+<Tip>
+Prefer typed node paths and `OnReady` over `match_class` when the structure is known at compile time. Reserve `match_class` for dynamic dispatch scenarios, such as processing heterogeneous collections.
+</Tip>

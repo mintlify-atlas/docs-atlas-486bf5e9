@@ -1,0 +1,126 @@
+---
+title: "godot::tools"
+description: "Higher-level utilities: load, save, GFile, and more."
+---
+
+`godot::tools` extends the generated Godot API with ergonomic Rust helpers. All symbols are re-exported by `godot::prelude`.
+
+```rust
+use godot::prelude::*;
+// load, try_load, save, try_save, GFile are all available
+```
+
+---
+
+## Resource loading
+
+### `load<T>(path)`
+
+Loads a resource at `path` and returns `Gd<T>`. Panics if the resource cannot be found or cannot be cast to `T`.
+
+```rust
+let texture: Gd<Texture2D> = load("res://icon.svg");
+let scene:   Gd<PackedScene> = load("res://levels/level_01.tscn");
+```
+
+Use `load` when the resource is expected to always exist (e.g., bundled assets). The panic message includes the path, making debugging straightforward.
+
+### `try_load<T>(path)`
+
+Returns `Option<Gd<T>>` — `None` if the resource does not exist or cannot be cast to `T`. Prefer this when the path may be absent at runtime.
+
+```rust
+if let Some(scene) = try_load::<PackedScene>("res://level.tscn") {
+    let instance = scene.instantiate_as::<Node>();
+    self.base_mut().add_child(&instance);
+}
+```
+
+---
+
+## Resource saving
+
+### `save(resource, path)`
+
+Saves a resource to `path`. Panics if the save fails.
+
+```rust
+let data = ItemData::new_gd();
+save(&data, "res://items/sword.tres");
+```
+
+### `try_save(resource, path)`
+
+Returns a `Result` — use this when you want to handle save failures gracefully.
+
+```rust
+match try_save(&data, "user://save.tres") {
+    Ok(()) => godot_print!("saved"),
+    Err(e) => godot_error!("save failed: {:?}", e),
+}
+```
+
+---
+
+## Full example
+
+```rust
+use godot::prelude::*;
+use godot::classes::Texture2D;
+
+// Load a texture (panics if missing)
+let texture: Gd<Texture2D> = load("res://icon.svg");
+
+// Safe load of an optional scene
+if let Some(scene) = try_load::<PackedScene>("res://level.tscn") {
+    let instance = scene.instantiate_as::<Node>();
+    // use instance...
+}
+
+// Create and save a resource
+let data = MyData::new_gd();
+save(&data, "res://data/default.tres");
+
+// Save with error handling
+if let Err(e) = try_save(&data, "user://slot1.tres") {
+    godot_error!("Could not save: {:?}", e);
+}
+```
+
+---
+
+## `GFile`
+
+`GFile` is a Rust wrapper around Godot's `FileAccess` class. It provides idiomatic Rust I/O methods for reading and writing files via Godot's virtual filesystem.
+
+```rust
+use godot::tools::GFile;
+
+// Write
+let mut file = GFile::open_godot("user://data.bin", ModeFlags::WRITE).unwrap();
+file.write_u32(42).unwrap();
+
+// Read
+let mut file = GFile::open_godot("user://data.bin", ModeFlags::READ).unwrap();
+let value = file.read_u32().unwrap();
+```
+
+`GFile` supports the standard `Read` and `Write` traits from `std::io`, so you can use it with `BufReader`, `serde` serializers, and other standard library utilities.
+
+<Tip>
+Use `res://` paths to access bundled read-only assets and `user://` paths for user-writable data such as save files and settings.
+</Tip>
+
+---
+
+## Path conventions
+
+| Prefix | Resolves to |
+|--------|-------------|
+| `res://` | Project resource directory (read-only in exported builds) |
+| `user://` | User data directory (always writable; platform-specific location) |
+| Absolute path | OS filesystem path (avoid in cross-platform projects) |
+
+<Note>
+`load` and `save` accept only `res://` and `user://` paths. Absolute or relative OS paths are not supported by the Godot resource loader.
+</Note>

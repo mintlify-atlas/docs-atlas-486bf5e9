@@ -1,0 +1,171 @@
+---
+title: "godot::prelude"
+description: "Everything exported from godot::prelude — the recommended wildcard import for gdext."
+---
+
+The `prelude` module gathers the most commonly used symbols across all gdext modules into a single wildcard import.
+
+```rust
+use godot::prelude::*;
+```
+
+This is the recommended way to start any gdext project. The sections below describe every symbol the prelude exports.
+
+---
+
+## Built-in types
+
+All types from `godot::builtin` are re-exported via `builtin::__prelude_reexport`. This includes geometric types, strings, collections, `Variant`, and more. See [godot::builtin](/api/builtin-types) for the full list.
+
+---
+
+## Classes
+
+Selected engine classes and their interface traits from `godot::classes`:
+
+| Symbol | Description |
+|--------|-------------|
+| `Node` | Base class for all scene tree nodes |
+| `Node2D` | Base class for 2D nodes |
+| `Node3D` | Base class for 3D nodes |
+| `Object` | Root of the Godot class hierarchy |
+| `PackedScene` | A prepackaged scene that can be instantiated |
+| `RefCounted` | Base class for reference-counted objects |
+| `Resource` | Base class for serializable assets |
+| `SceneTree` | Manages the active scene and its nodes |
+| `INode` | Interface trait for overriding `Node` virtual methods |
+| `INode2D` | Interface trait for overriding `Node2D` virtual methods |
+| `INode3D` | Interface trait for overriding `Node3D` virtual methods |
+| `IObject` | Interface trait for overriding `Object` virtual methods |
+| `IPackedScene` | Interface trait for `PackedScene` virtual methods |
+| `IRefCounted` | Interface trait for overriding `RefCounted` virtual methods |
+| `IResource` | Interface trait for overriding `Resource` virtual methods |
+| `ISceneTree` | Interface trait for overriding `SceneTree` virtual methods |
+| `match_class` | Runtime type dispatch over a Godot object |
+
+---
+
+## Global macros
+
+Macros from `godot::global` for engine logging:
+
+| Macro | Description |
+|-------|-------------|
+| `godot_print!` | Print a message to the Godot output panel |
+| `godot_print_rich!` | Print a BBCode-formatted message to the output panel |
+| `godot_warn!` | Emit a warning in the Godot editor and output |
+| `godot_error!` | Emit an error in the Godot editor and output |
+| `godot_script_error!` | Emit a script error with source location |
+
+```rust
+godot_print!("Hello from Rust, value = {}", 42);
+godot_warn!("deprecated usage detected");
+godot_error!("something went wrong: {:?}", err);
+```
+
+---
+
+## Init
+
+Symbols from `godot::init` for defining the GDExtension entry point:
+
+| Symbol | Description |
+|--------|-------------|
+| `gdextension` | Attribute macro — marks the `ExtensionLibrary` impl block |
+| `ExtensionLibrary` | Trait you implement to register your extension |
+| `InitLevel` | Enum of initialization levels (`Core`, `Servers`, `Scene`, `Editor`) |
+| `InitStage` | Struct describing when a callback runs during initialization |
+
+```rust
+use godot::prelude::*;
+
+struct MyExtension;
+
+#[gdextension]
+unsafe impl ExtensionLibrary for MyExtension {}
+```
+
+---
+
+## Meta — type conversion
+
+Symbols from `godot::meta` and `godot::meta::error`:
+
+| Symbol | Description |
+|--------|-------------|
+| `GodotConvert` | Derive macro + trait — defines the Godot type a Rust type maps to |
+| `ToGodot` | Convert Rust → Godot representation |
+| `FromGodot` | Convert Godot → Rust representation |
+| `ConvertError` | Error type for failed conversions |
+
+---
+
+## Obj — object handling
+
+Symbols from `godot::obj`:
+
+| Symbol | Description |
+|--------|-------------|
+| `Gd<T>` | Smart pointer to a Godot object |
+| `GdRef<T>` | Shared borrow guard from `Gd::bind()` |
+| `GdMut<T>` | Mutable borrow guard from `Gd::bind_mut()` |
+| `Base<T>` | Access to the inherited base class instance |
+| `OnReady<T>` | Field initializer that runs at `ready()` time |
+| `OnEditor<T>` | Field initializer that runs in the editor context |
+| `DynGd<T, D>` | Dynamic dispatch smart pointer |
+| `DynGdMut<T, D>` | Mutable guard for `DynGd` |
+| `DynGdRef<T, D>` | Shared guard for `DynGd` |
+| `GodotClass` | Marker trait for classes registered with Godot |
+| `Inherits<Base>` | Type-safe inheritance relationship |
+| `InstanceId` | Unique identifier for a Godot object |
+| `UserSingleton` | Trait for user-defined singletons |
+| `AsDyn<D>` | Trait for obtaining a `DynGd` from an object |
+
+---
+
+## Register / property
+
+Symbols from `godot::register` and `godot::register::property`:
+
+| Symbol | Description |
+|--------|-------------|
+| `GodotClass` (derive) | Registers a Rust struct as a Godot class |
+| `godot_api` | Attribute macro — exposes methods, signals, and properties to Godot |
+| `godot_dyn` | Attribute macro — generates dynamic dispatch glue |
+| `Export` (derive) | Marks a field as exported to the Godot inspector |
+| `Var` (derive) | Marks a field as a Godot property (readable/writable from GDScript) |
+| `PhantomVar` | A property declaration without a backing Rust field |
+
+---
+
+## Tools
+
+Symbols from `godot::tools`:
+
+| Symbol | Description |
+|--------|-------------|
+| `load::<T>(path)` | Load a resource; panics if not found |
+| `try_load::<T>(path)` | Load a resource; returns `Option<Gd<T>>` |
+| `save(resource, path)` | Save a resource to a `res://` path |
+| `try_save(resource, path)` | Save a resource; returns `Result` |
+| `GFile` | Rust wrapper around Godot's `FileAccess` |
+
+---
+
+## Trait re-exports
+
+These traits are re-exported as `_` (glob) so their methods become available without a direct import:
+
+| Trait | Methods unlocked |
+|-------|-----------------|
+| `FloatExt` | Extra float math utilities |
+| `EngineBitfield` | Bitfield operations on engine flag enums |
+| `EngineEnum` | Ordinal access and comparison for engine enums |
+| `NewAlloc` | `new_alloc()` for manually-managed objects |
+| `NewGd` | `new_gd()` for reference-counted objects |
+| `Singleton` | `singleton()` class method |
+| `WithBaseField` | `base()`, `base_mut()`, `to_gd()`, `run_deferred()` |
+| `WithSignals` | `Gd::signals()` |
+| `WithUserSignals` | `self.signals()` for user-defined signals |
+
+Because these are exported as `_`, you do not call them by the trait name — you simply call the methods directly after `use godot::prelude::*`.

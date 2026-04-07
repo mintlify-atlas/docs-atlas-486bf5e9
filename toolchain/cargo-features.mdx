@@ -1,0 +1,70 @@
+---
+title: "Cargo features"
+description: "All Cargo features available in the godot crate and what they enable."
+---
+
+All features in the `godot` crate are opt-in and disabled by default unless noted. Enable them in your `Cargo.toml`:
+
+```toml Cargo.toml
+[dependencies]
+godot = { version = "0.5", features = ["feature-name"] }
+```
+
+<Warning>
+  Avoid `default-features = false` unless you know exactly what you are doing.
+  It disables some required internal features and will likely break your build.
+</Warning>
+
+## Godot version and configuration
+
+These features control which Godot API level gdext compiles against.
+
+| Feature           | Description                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------- |
+| `api-4-2`         | Pin the API level to Godot 4.2.x.                                                                    |
+| `api-4-3`         | Pin the API level to Godot 4.3.x.                                                                    |
+| `api-4-4`         | Pin the API level to Godot 4.4.x.                                                                    |
+| `api-4-5`         | Pin the API level to Godot 4.5.x.                                                                    |
+| `api-4-6`         | Pin the API level to Godot 4.6.x.                                                                    |
+| `api-custom`      | Generate bindings from a local binary. Requires the `GDRUST_GODOT_BIN` environment variable.         |
+| `api-custom-json` | Generate bindings from a custom JSON file. Requires the `GDRUST_GODOT_API_JSON` environment variable. |
+
+<Note>
+  You may enable at most one `api-*` feature at a time. If no `api-*` feature
+  is enabled, gdext defaults to the current Godot minor version at patch level
+  0.
+</Note>
+
+## Functionality
+
+These features toggle runtime behavior, language integrations, and access to additional APIs.
+
+| Feature                    | Description                                                                                                                              |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `double-precision`         | Use `f64` instead of `f32` for the `real` type. Requires Godot compiled with `precision=double`. Also requires `api-custom` or `api-custom-json`. |
+| `experimental-godot-api`   | Access classes and methods that Godot itself marks as experimental. These may change or be removed at any time.                          |
+| `lazy-function-tables`     | Load engine function pointers lazily on first use instead of at startup. Reduces startup time and RAM usage at the cost of per-call overhead. Cannot be combined with `experimental-threads`. |
+| `experimental-threads`     | Experimental multi-thread support. Adds synchronization to `Gd<T>` access. The safety model is not fully ironed out; unsoundness is possible. |
+| `experimental-wasm`        | Opt in to WebAssembly export support. See [Export platforms](/toolchain/export-platforms) for setup details.                            |
+| `experimental-wasm-nothreads` | Disable threading for Wasm exports. Requires `experimental-wasm`. Must be kept in sync with Godot's Web export threading setting.    |
+| `serde`                    | Implement `serde::Serialize` and `serde::Deserialize` for built-in types. The serialized format has no stability guarantee.             |
+| `register-docs`            | Generate Rust documentation visible in the Godot editor via **F1** search. Requires Godot 4.3 or later.                                 |
+| `codegen-rustfmt`          | Format generated binding code with `rustfmt`. Significantly increases initial compile time.                                              |
+
+## Safeguards
+
+Safeguard features adjust how aggressively gdext checks invariants in different Cargo profiles. The default levels are:
+
+- **dev profile**: strict
+- **release profile**: balanced
+
+| Feature                          | Description                                                                                        |
+| -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `safeguards-dev-balanced`        | Use the **balanced** safeguard level in the `dev` profile instead of the default strict level.     |
+| `safeguards-release-disengaged`  | Use the **disengaged** safeguard level in the `release` profile instead of the default balanced level. |
+
+<Warning>
+  `safeguards-release-disengaged` turns off most runtime checks in release
+  builds. Only use this if you have thoroughly tested your extension and
+  understand the risks of reduced invariant enforcement in production.
+</Warning>

@@ -1,0 +1,172 @@
+---
+title: "godot::meta"
+description: "Type conversion traits and metadata: GodotConvert, ToGodot, FromGodot, and more."
+---
+
+`godot::meta` defines how Rust types map to and from Godot's type system. It provides the conversion traits (`GodotConvert`, `ToGodot`, `FromGodot`), the error type for failed conversions, and lower-level metadata traits used by the generated bindings.
+
+```rust
+use godot::meta::{GodotConvert, ToGodot, FromGodot, ConvertError};
+// GodotConvert derive macro and the three traits are also in godot::prelude
+```
+
+---
+
+## Conversion trait overview
+
+| Trait | Direction | Purpose |
+|-------|-----------|---------|
+| `GodotConvert` | (declaration) | Declares which Godot type this Rust type maps to |
+| `ToGodot` | Rust → Godot | Called when passing a Rust value to the engine |
+| `FromGodot` | Godot → Rust | Called when receiving a value from the engine |
+
+These three traits are the building blocks for any type that participates in gdext's interop layer — `#[var]`, `#[export]`, signals, and engine API calls all rely on them.
+
+---
+
+## `GodotConvert`
+
+`GodotConvert` is the entry point. It declares the associated `Via` type — the Godot-side representation — and is required before implementing `ToGodot` or `FromGodot`.
+
+### Derive macro
+
+The `GodotConvert` derive macro generates the implementation automatically. Use the `#[godot(via = ...)]` attribute to specify the mapping:
+
+```rust
+#[derive(GodotConvert, Var, Export)]
+#[godot(via = GString)]
+enum Rarity {
+    Common,
+    Rare,
+    Epic,
+}
+```
+
+Godot stores a `GString` on the wire; gdext handles the Rust ↔ `GString` round-trip automatically.
+
+### Manual implementation
+
+```rust
+use godot::meta::{GodotConvert, GodotType};
+
+struct Meters(f32);
+
+impl GodotConvert for Meters {
+    type Via = f32;
+}
+
+impl ToGodot for Meters {
+    type ToVia<'v> = f32;
+    fn to_godot(&self) -> f32 { self.0 }
+}
+
+impl FromGodot for Meters {
+    fn try_from_godot(via: f32) -> Result<Self, ConvertError> {
+        if via >= 0.0 { Ok(Meters(via)) }
+        else { Err(ConvertError::new("negative distance")) }
+    }
+}
+```
+
+---
+
+## `ToGodot`
+
+Converts a Rust value to its Godot representation. Called implicitly whenever you pass a Rust value to an engine method or store it in a `#[var]` property.
+
+```rust
+pub trait ToGodot: GodotConvert {
+    fn to_godot(&self) -> Self::Via;
+}
+```
+
+You rarely call `to_godot()` directly; gdext invokes it as part of the FFI glue.
+
+---
+
+## `FromGodot`
+
+Converts a Godot value back to a Rust value. Called when reading `#[var]` properties, receiving signal arguments, or calling engine methods that return user types.
+
+```rust
+pub trait FromGodot: GodotConvert + Sized {
+    fn try_from_godot(via: Self::Via) -> Result<Self, ConvertError>;
+
+    fn from_godot(via: Self::Via) -> Self {
+        Self::try_from_godot(via).unwrap()
+    }
+}
+```
+
+Use `try_from_godot` when the conversion can legitimately fail (e.g., an out-of-range enum variant received from GDScript).
+
+---
+
+## `ConvertError`
+
+The error type returned by `FromGodot::try_from_godot`. It carries a human-readable message and optionally a source error.
+
+```rust
+use godot::meta::error::ConvertError;
+
+fn try_from_godot(via: i64) -> Result<MyEnum, ConvertError> {
+    match via {
+        0 => Ok(MyEnum::A),
+        1 => Ok(MyEnum::B),
+        _ => Err(ConvertError::new(format!("unknown variant: {via}"))),
+    }
+}
+```
+
+---
+
+## `AsArg<T>`
+
+`AsArg<T>` is an ergonomic helper trait that allows functions to accept multiple types for the same argument. For example, a function taking `impl AsArg<GString>` accepts `&str`, `String`, or `GString` without explicit conversion.
+
+```rust
+// Engine-generated bindings use AsArg internally
+// You can also write helpers that accept it:
+fn find_node(name: impl AsArg<StringName>) -> Option<Gd<Node>> { ... }
+```
+
+---
+
+## Lower-level traits
+
+These traits are implemented for all types that can participate in the Godot type system. You typically do not implement them manually — they are derived or generated.
+
+| Trait | Description |
+|-------|-------------|
+| `GodotType` | Marks a type as a first-class Godot type (built-ins, objects) |
+| `GodotImmutable` | Marks a type whose Godot representation is immutable (value types) |
+| `Element` | Marks a type that can be stored in `Array<T>` |
+| `PackedElement` | Marks a type that can be stored in a `Packed*Array` |
+
+---
+
+## When to implement these traits
+
+Implement `GodotConvert` + `ToGodot` + `FromGodot` when:
+
+- You want to use a custom Rust type as `#[var]` or `#[export]` on a class field.
+- You want to pass a custom type to or return it from a `#[func]`.
+- You want to use a custom type as a signal argument.
+
+The `#[derive(GodotConvert)]` macro covers the most common cases (enums and newtype wrappers). For structs with multiple fields, you typically map to `Dictionary` or a `PackedByteArray`.
+
+```rust
+// Enum via GString
+#[derive(GodotConvert, Var, Export)]
+#[godot(via = GString)]
+enum Rarity { Common, Rare, Epic }
+
+// Newtype wrapper via the inner type
+#[derive(GodotConvert, Var)]
+#[godot(via = f32)]
+struct Meters(f32);
+```
+
+<Note>
+`ToGodot` and `FromGodot` are only needed if `GodotConvert` does not cover your use case automatically. For most enums and simple newtypes, deriving `GodotConvert` plus specifying `via` is sufficient.
+</Note>

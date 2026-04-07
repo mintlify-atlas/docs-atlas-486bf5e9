@@ -1,0 +1,143 @@
+---
+title: "godot::builtin"
+description: "Reference for all built-in types in godot::builtin."
+---
+
+`godot::builtin` contains Rust representations of Godot's built-in value types — the equivalent of GDScript primitives. All of these are re-exported by `godot::prelude`.
+
+```rust
+use godot::prelude::*;  // includes all builtin types
+// or import individually:
+use godot::builtin::{Vector2, Color, GString};
+```
+
+---
+
+## Geometric types
+
+| Type | Description |
+|------|-------------|
+| `Vector2` | 2D vector with `f32` components (`x`, `y`) |
+| `Vector2i` | 2D vector with `i32` components |
+| `Vector3` | 3D vector with `f32` components (`x`, `y`, `z`) |
+| `Vector3i` | 3D vector with `i32` components |
+| `Vector4` | 4D vector with `f32` components |
+| `Vector4i` | 4D vector with `i32` components |
+| `Rect2` | 2D axis-aligned bounding box with `f32` (`position`, `size`) |
+| `Rect2i` | 2D axis-aligned bounding box with `i32` |
+| `Transform2D` | 2D affine transform (columns: `a`, `b`, `origin`) |
+| `Transform3D` | 3D affine transform (`basis` + `origin`) |
+| `Basis` | 3×3 rotation/scale matrix |
+| `Quaternion` | Unit quaternion for 3D rotation |
+| `Plane` | Infinite 3D plane (`normal`, `d`) |
+| `Aabb` | 3D axis-aligned bounding box (`position`, `size`) |
+
+```rust
+let v = Vector3::new(1.0, 2.0, 3.0);
+let len = v.length();
+
+let rect = Rect2::new(Vector2::ZERO, Vector2::new(100.0, 50.0));
+let center = rect.get_center();
+
+let t = Transform3D::IDENTITY;
+```
+
+---
+
+## Color
+
+| Type | Description |
+|------|-------------|
+| `Color` | RGBA color with `f32` components (`r`, `g`, `b`, `a`) |
+
+`Color` includes named constants for common colors (`Color::WHITE`, `Color::BLACK`, `Color::RED`, etc.) and conversion helpers for hex values and HTML strings.
+
+```rust
+let red = Color::from_rgb(1.0, 0.0, 0.0);
+let transparent = Color::from_rgba(1.0, 1.0, 1.0, 0.5);
+let from_hex = Color::from_html("ff8800").unwrap();
+```
+
+---
+
+## String types
+
+| Type | Description |
+|------|-------------|
+| `GString` | Godot's general-purpose UTF-32 string (`String` in GDScript) |
+| `StringName` | Interned string optimized for repeated comparisons (identifiers, method names) |
+| `NodePath` | Path to a node or property in the scene tree |
+
+```rust
+let s: GString = "hello".into();
+let name = StringName::from("Player");
+let path = NodePath::from("../UI/HealthBar");
+```
+
+<Tip>
+Prefer `StringName` for dictionary keys, signal names, and method names because equality checks are O(1) after interning.
+</Tip>
+
+---
+
+## Collections
+
+| Type | Description |
+|------|-------------|
+| `Array<T>` | Typed dynamic array; equivalent to GDScript `Array[T]` |
+| `Dictionary<K, V>` | Typed key-value map |
+| `Variant` | Can hold any Godot value (untyped) |
+| `PackedByteArray` | Contiguous array of `u8` |
+| `PackedInt32Array` | Contiguous array of `i32` |
+| `PackedInt64Array` | Contiguous array of `i64` |
+| `PackedFloat32Array` | Contiguous array of `f32` |
+| `PackedFloat64Array` | Contiguous array of `f64` |
+| `PackedStringArray` | Contiguous array of `GString` |
+| `PackedVector2Array` | Contiguous array of `Vector2` |
+| `PackedVector3Array` | Contiguous array of `Vector3` |
+| `PackedVector4Array` | Contiguous array of `Vector4` |
+| `PackedColorArray` | Contiguous array of `Color` |
+
+```rust
+// Typed array
+let mut arr: Array<i64> = Array::new();
+arr.push(1);
+arr.push(2);
+
+// Dictionary
+let mut d: Dictionary = Dictionary::new();
+d.set("key", 42_i64);
+```
+
+---
+
+## Collection macros
+
+| Macro | Description |
+|-------|-------------|
+| `array!` | Construct a typed `Array<Variant>` inline |
+| `dict!` | Construct a typed `Dictionary` inline |
+| `iarray!` | Construct an inner typed array |
+| `idict!` | Construct an inner typed dictionary |
+| `varray!` | Construct a `VariantArray` inline |
+| `vdict!` | Construct a `VariantDictionary` inline |
+
+```rust
+let arr = array![1, 2, 3];
+let map = dict! { "name": "Sword", "damage": 10 };
+```
+
+---
+
+## Other built-in types
+
+| Type | Description |
+|------|-------------|
+| `Callable` | Reference to a callable function or method; used for signal connections and deferred calls |
+| `Rid` | Opaque resource identifier used internally by Godot servers (RenderingServer, PhysicsServer, etc.) |
+| `Signal` | Untyped signal reference; prefer the typed `TypedSignal` API for new code |
+
+```rust
+// Callable from a closure
+let c = Callable::from_fn("my_fn", |_args| Ok(Variant::nil()));
+```

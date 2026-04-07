@@ -1,0 +1,175 @@
+---
+title: "Object management"
+description: "Working with Gd<T> smart pointers, borrows, OnReady, and object lifetimes."
+---
+
+Every Godot object in gdext is accessed through a `Gd<T>` smart pointer. Understanding how to allocate, borrow, and free these objects is essential for writing correct gdext code.
+
+## `Gd<T>`: the smart pointer
+
+`Gd<T>` holds a reference to a Godot object. It works for both engine classes (e.g. `Gd<Node2D>`) and user-defined classes (e.g. `Gd<Player>`). Two allocation strategies apply depending on the base class:
+
+| Strategy | When | Trait |
+|---|---|---|
+| Manual allocation | Classes inheriting `Node` / `Object` | `NewAlloc` |
+| Reference-counted | Classes inheriting `RefCounted` | `NewGd` |
+
+```rust
+use godot::classes::{Node2D, RefCounted};
+use godot::prelude::*;
+
+// Manual allocation — you are responsible for freeing this node
+let node: Gd<Node2D> = Node2D::new_alloc();
+
+// Reference-counted — freed automatically when all Gd<T> clones are dropped
+let rc: Gd<RefCounted> = RefCounted::new_gd();
+```
+
+<Warning>
+Manually allocated objects that are never added to the scene tree must be freed explicitly with `Gd::free()`. Failing to do so is a memory leak.
+</Warning>
+
+## Borrowing the Rust instance
+
+When `T` is a user-defined class, use `bind()` and `bind_mut()` to access the Rust fields and methods:
+
+| Method | Returns | Access |
+|---|---|---|
+| `gd.bind()` | `GdRef<T>` | Shared (`&T`) |
+| `gd.bind_mut()` | `GdMut<T>` | Mutable (`&mut T`) |
+
+```rust
+let mut player_gd: Gd<Player> = get_player();
+
+// Mutable borrow
+{
+    let mut player = player_gd.bind_mut();
+    player.take_damage(10);
+} // GdMut dropped here, borrow released
+
+// Shared borrow
+let hp = player_gd.bind().get_health();
+```
+
+<Note>
+`bind()` and `bind_mut()` cannot be held at the same time on the same object, similar to Rust's standard borrow rules.
+</Note>
+
+## Manual deallocation
+
+For classes that inherit `Object` or `Node`, call `Gd::free()` to deallocate the object:
+
+```rust
+let node = Node2D::new_alloc();
+// ... use node ...
+node.free(); // releases the Godot object
+```
+
+Objects added to the scene tree are freed automatically by the engine when their parent is freed or the scene is unloaded. Use `queue_free()` on the base to defer deallocation to the end of the frame:
+
+```rust
+self.base_mut().queue_free();
+```
+
+## Instance IDs
+
+Every Godot object has a unique `InstanceId`. You can store an ID as a lightweight handle and later reconstruct a `Gd<T>` from it:
+
+```rust
+let id: InstanceId = player_gd.instance_id();
+
+// Later — panics if the object has been freed
+let player: Gd<Player> = Gd::from_instance_id(id);
+
+// Safe version — returns None if freed
+let maybe: Option<Gd<Player>> = Gd::try_from_instance_id(id);
+```
+
+Check whether an object is still alive without reconstructing it:
+
+```rust
+if Gd::<Player>::is_instance_id_valid(id) {
+    // safe to reconstruct
+}
+```
+
+## `OnReady<T>`: deferred initialization
+
+`OnReady<T>` wraps a field that cannot be initialized at construction time and must be set up in `_ready()`. It panics if accessed before `_ready()` runs, giving you a clear error instead of silent UB.
+
+Use `#[init(node = "Path/To/Node")]` to auto-initialize an `OnReady<Gd<T>>` field from the scene tree when `_ready()` is called:
+
+```rust
+use godot::classes::{ProgressBar, Sprite2D};
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(init, base=Sprite2D)]
+struct Player {
+    base: Base<Sprite2D>,
+
+    // Automatically resolved to the "Ui/HealthBar" child node in _ready()
+    #[init(node = "Ui/HealthBar")]
+    health_bar: OnReady<Gd<ProgressBar>>,
+}
+```
+
+You can also set an `OnReady` field manually inside `_ready()`:
+
+```rust
+#[godot_api]
+impl ISprite2D for Player {
+    fn ready(&mut self) {
+        self.health_bar.init(self.base().get_node_as::<ProgressBar>("Ui/HealthBar"));
+    }
+}
+```
+
+## `DynGd<T, D>`: dynamic dispatch
+
+`DynGd<T, D>` is a variant of `Gd<T>` that also holds a vtable for the Rust trait `D`. This lets you work with a heterogeneous collection of Godot objects through a common trait interface.
+
+<Steps>
+  <Step title="Define and annotate the trait">
+    Mark your trait with `#[godot_dyn]` to enable the conversion machinery.
+
+    ```rust
+    use godot::prelude::*;
+
+    #[godot_dyn]
+    trait Health {
+        fn take_damage(&mut self, amount: i32);
+        fn is_dead(&self) -> bool;
+    }
+    ```
+  </Step>
+  <Step title="Implement the trait on your class">
+    ```rust
+    impl Health for Enemy {
+        fn take_damage(&mut self, amount: i32) { self.health -= amount; }
+        fn is_dead(&self) -> bool { self.health <= 0 }
+    }
+    ```
+  </Step>
+  <Step title="Convert and use">
+    ```rust
+    let enemy: Gd<Enemy> = Enemy::new_alloc();
+    let dyn_enemy: DynGd<Node2D, dyn Health> = enemy.into_dyn();
+
+    // Call trait methods through the dynamic reference
+    dyn_enemy.dyn_bind_mut().take_damage(25);
+    ```
+  </Step>
+</Steps>
+
+## Object liveness
+
+`Gd<T>` does not guarantee that the underlying Godot object is still alive. Check liveness before using a stored `Gd<T>`:
+
+```rust
+if player_gd.is_instance_valid() {
+    player_gd.bind_mut().take_damage(10);
+}
+```
+
+`is_instance_valid()` returns `false` if the object has been freed (e.g. via `queue_free()`).

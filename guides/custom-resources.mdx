@@ -1,0 +1,149 @@
+---
+title: "Custom resources"
+description: "Define custom Godot Resource types in Rust for data-driven design."
+---
+
+Godot's `Resource` class is reference-counted and serializable, making it the right base for game data: item definitions, level configs, ability descriptors, and more. gdext lets you define custom resource types in Rust with full editor support.
+
+## Defining a resource
+
+Derive `GodotClass` and set `base=Resource` in the `#[class]` attribute. Add `init` to generate a default constructor, which Godot requires to instantiate the resource from the editor or GDScript.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(base=Resource, init)]
+struct ItemData {
+    base: Base<Resource>,
+
+    #[export]
+    item_name: GString,
+
+    #[export(range = (0, 9999))]
+    value: i32,
+
+    #[export]
+    stackable: bool,
+}
+
+#[godot_api]
+impl ItemData {}
+```
+
+Fields marked `#[export]` appear in the Inspector and are saved when the resource is serialized to `.tres` or embedded in a scene.
+
+## Export hints
+
+Godot supports export hints to refine how fields appear in the editor.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(base=Resource, init)]
+struct WeaponData {
+    base: Base<Resource>,
+
+    #[export]
+    weapon_name: GString,
+
+    // Clamp to a valid range
+    #[export(range = (1, 100))]
+    damage: i32,
+
+    // Multiline text editor
+    #[export(multiline)]
+    description: GString,
+}
+```
+
+## Loading a resource
+
+Use `load::<T>` to load a `.tres` file at runtime. The path must be absolute and start with `res://`.
+
+```rust
+use godot::prelude::*;
+
+fn load_item() -> Gd<ItemData> {
+    load::<ItemData>("res://data/sword.tres")
+}
+```
+
+`load` panics if the file is missing or the type does not match. Use `try_load` for error handling:
+
+```rust
+use godot::prelude::*;
+
+fn try_load_item() -> Option<Gd<ItemData>> {
+    try_load::<ItemData>("res://data/sword.tres").ok()
+}
+```
+
+## Saving a resource
+
+Use `save` to write a resource to disk. The path must end in a recognized extension such as `.tres`.
+
+```rust
+use godot::prelude::*;
+
+fn save_item(item: &Gd<ItemData>) {
+    save(item, "res://data/sword.tres");
+}
+```
+
+Both `load` and `save` are re-exported from `godot::prelude`. They wrap `ResourceLoader` and `ResourceSaver` respectively.
+
+### Using `ResourceSaver` directly
+
+For more control — such as setting save flags — call `ResourceSaver` directly:
+
+```rust
+use godot::prelude::*;
+use godot::classes::{ResourceSaver, resource_saver};
+
+fn save_with_flags(item: &Gd<ItemData>) {
+    let mut saver = ResourceSaver::singleton();
+    saver.save_ex(item.clone().upcast())
+        .path("res://data/sword.tres")
+        .flags(resource_saver::SaverFlags::REPLACE_SUBRESOURCE_PATHS)
+        .done();
+}
+```
+
+## Sub-resources and nested references
+
+A resource can hold references to other resources via `#[export]` fields typed as `Option<Gd<T>>`. This creates sub-resources or external resource references, both of which the editor handles automatically.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(base=Resource, init)]
+struct CharacterData {
+    base: Base<Resource>,
+
+    #[export]
+    display_name: GString,
+
+    // Reference to another resource
+    #[export]
+    starting_weapon: Option<Gd<WeaponData>>,
+}
+```
+
+## Accessing resources from GDScript
+
+Once a resource type is registered, GDScript can load and read it using the same `res://` paths.
+
+```gdscript
+var item = load("res://data/sword.tres") as ItemData
+print(item.item_name)
+print(item.value)
+```
+
+You can also assign resource fields in the Inspector by dragging a `.tres` file onto the property slot.
+
+<Tip>
+Store resource definitions in a dedicated `res://data/` directory and name files after their content (e.g., `sword.tres`, `potion.tres`). This keeps asset references predictable and avoids path drift when reorganizing scenes.
+</Tip>

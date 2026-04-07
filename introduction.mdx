@@ -1,0 +1,130 @@
+---
+title: "Introduction"
+description: "Rust bindings for Godot 4 — write type-safe, high-performance game logic using the full Godot engine API."
+---
+
+**gdext** is the official Rust binding for Godot 4. It integrates with the engine through the GDExtension C interface and is published on crates.io as the [`godot`](https://crates.io/crates/godot) crate (v0.5.0). You write game logic in Rust, compile it as a shared library, and Godot loads it at runtime — no engine fork required.
+
+## What is gdext?
+
+gdext implements Rust bindings for Godot 4 via the GDExtension API — a C interface Godot exposes for integrating third-party language bindings. The library is published as the `godot` crate (v0.5.0) and supports Godot 4.2 through 4.6.
+
+You can write entire games in Rust, or mix Rust and GDScript in the same project. Custom Rust APIs registered with Godot are callable type-safely from GDScript.
+
+## Why use Rust with Godot?
+
+- **Type safety.** The Rust compiler catches null pointer issues, data races, and type mismatches at compile time before your game ships.
+- **Performance.** Zero-cost abstractions and no garbage collector make Rust well-suited for physics, pathfinding, and procedural generation.
+- **IDE tooling.** Full `rust-analyzer` support: go-to-definition, inline docs, refactoring, and `clippy` lints.
+- **Scalability.** Large codebases stay maintainable with Rust's module system and strong type system.
+
+## Philosophy
+
+The primary goal of gdext is to provide a **pragmatic Rust API** for game developers. Recurring workflows should be simple and require minimal boilerplate. APIs are designed to be safe and idiomatic Rust wherever possible.
+
+Because gdext interacts with Godot as a C++ engine, it sometimes follows unconventional approaches to deliver a good user experience — the goal is always to make day-to-day game development feel natural in Rust.
+
+## Where to go next
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Create your first Godot + Rust extension in minutes.
+  </Card>
+  <Card title="Project setup" icon="folder-open" href="/project-setup">
+    Configure Cargo, the .gdextension file, and your directory structure.
+  </Card>
+  <Card title="Godot classes" icon="cubes" href="/concepts/godot-classes">
+    Understand how GodotClass, inheritance, and virtual methods work.
+  </Card>
+  <Card title="API prelude" icon="book-open" href="/api/prelude">
+    Browse the symbols re-exported in godot::prelude.
+  </Card>
+</CardGroup>
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="GodotClass derive" icon="wand-magic-sparkles">
+    Annotate a Rust struct with `#[derive(GodotClass)]` to register it as a first-class Godot node or resource. Inheritance, field initialization, and virtual method overrides are handled via attributes.
+  </Card>
+  <Card title="Type-safe signals" icon="signal">
+    Connect signals with closures using the typed `signals()` API. Signal argument types are checked at compile time — no stringly-typed `connect()` calls.
+  </Card>
+  <Card title="Gd&lt;T&gt; smart pointer" icon="link">
+    All Godot object references are wrapped in `Gd<T>`, which enforces safe access via `bind()` / `bind_mut()` and tracks object lifetime.
+  </Card>
+  <Card title="OnReady&lt;T&gt;" icon="bolt">
+    Declare child-node fields with `#[init(node = "path")]` and they are automatically resolved when `_ready()` fires — no manual fetching required.
+  </Card>
+  <Card title="DynGd&lt;T, D&gt;" icon="shapes">
+    Store Godot objects alongside a Rust trait object with `DynGd`, enabling dynamic dispatch patterns without requiring GDScript or complex inheritance hierarchies.
+  </Card>
+  <Card title="Async tasks" icon="clock">
+    The `godot::task` module integrates Rust async code with Godot's main loop and threading model.
+  </Card>
+</CardGroup>
+
+## Motivating example
+
+The following Rust snippet registers a `Player` class that inherits `Sprite2D`, showcasing inheritance, field initialization, child-node access via `OnReady`, and type-safe signals:
+
+```rust
+use godot::classes::{ISprite2D, ProgressBar, Sprite2D};
+use godot::prelude::*;
+
+// Declare the Player class inheriting Sprite2D.
+#[derive(GodotClass)]
+#[class(init, base=Sprite2D)] // Automatic initialization, no manual init() needed.
+struct Player {
+    // Inheritance via composition: access to Sprite2D methods.
+    base: Base<Sprite2D>,
+
+    // #[class(init)] above allows attribute-initialization of fields.
+    #[init(val = 100)]
+    hitpoints: i32,
+
+    // Access to a child node, auto-initialized when _ready() is called.
+    #[init(node = "Ui/HealthBar")] // <- Path to the node in the scene tree.
+    health_bar: OnReady<Gd<ProgressBar>>,
+}
+
+// Implement Godot's virtual methods via predefined trait.
+#[godot_api]
+impl ISprite2D for Player {
+    // Override the `_ready` method.
+    fn ready(&mut self) {
+        godot_print!("Player ready!");
+
+        // Health bar is already initialized and straightforward to access.
+        self.health_bar.set_max(self.hitpoints as f64);
+        self.health_bar.set_value(self.hitpoints as f64);
+
+        // Connect type-safe signal: print whenever the health bar is updated.
+        self.health_bar.signals().value_changed().connect(|hp| {
+            godot_print!("Health changed to: {hp}");
+        });
+    }
+}
+
+// Implement custom methods that can be called from GDScript.
+#[godot_api]
+impl Player {
+    #[func]
+    fn take_damage(&mut self, damage: i32) {
+        self.hitpoints -= damage;
+        godot_print!("Player hit! HP left: {}", self.hitpoints);
+
+        // Update health bar.
+        self.health_bar.set_value(self.hitpoints as f64);
+
+        // Call Node methods on self, via mutable base access.
+        if self.hitpoints <= 0 {
+            self.base_mut().queue_free();
+        }
+    }
+}
+```
+
+<Note>
+  gdext v0.5.0 supports Godot 4.2 through 4.6. The library is suitable for shipping games, editor plugins, tools, and other Godot-based applications. Breaking changes are occasionally introduced and are always accompanied by migration guides. Releases on crates.io adhere to SemVer.
+</Note>

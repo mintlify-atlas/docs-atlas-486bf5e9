@@ -1,0 +1,165 @@
+---
+title: "Editor plugins"
+description: "Build Godot editor tools and plugins in Rust using the tool class attribute."
+---
+
+gdext supports writing Godot editor plugins and tool scripts entirely in Rust. Editor code runs inside the Godot editor process, giving you access to editor-only APIs for custom inspectors, dockable panels, import pipelines, and more.
+
+<Warning>
+Many editor APIs require the `experimental-godot-api` Cargo feature. These APIs are present in Godot but not yet considered stable by gdext. Enable the feature explicitly:
+
+```toml
+[dependencies]
+godot = { version = "...", features = ["experimental-godot-api"] }
+```
+</Warning>
+
+## The `tool` attribute
+
+Adding `tool` to `#[class]` marks a class as a tool script. Tool classes execute in the editor context, not just at runtime.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(tool, init, base=Node)]
+struct MyToolNode {
+    base: Base<Node>,
+}
+
+#[godot_api]
+impl INode for MyToolNode {
+    fn ready(&mut self) {
+        // Runs in the editor when this node is placed in a scene
+        godot_print!("Tool node ready in editor");
+    }
+}
+```
+
+## Writing an editor plugin
+
+An editor plugin extends `EditorPlugin` and implements `IEditorPlugin`. It integrates with the editor UI and lifecycle.
+
+```rust
+use godot::classes::{EditorPlugin, IEditorPlugin};
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(tool, init, base=EditorPlugin)]
+struct MyPlugin {
+    base: Base<EditorPlugin>,
+}
+
+#[godot_api]
+impl IEditorPlugin for MyPlugin {
+    fn enter_tree(&mut self) {
+        godot_print!("MyPlugin activated");
+    }
+
+    fn exit_tree(&mut self) {
+        godot_print!("MyPlugin deactivated");
+    }
+}
+```
+
+<Note>
+Editor plugins must be enabled in Godot's **Project Settings → Plugins** tab. After building and reloading the project, your plugin will appear in the list. Toggle the **Enable** checkbox to activate it.
+</Note>
+
+## Tool buttons with `#[export_tool_button]`
+
+`#[export_tool_button]` adds a clickable button to the Inspector for tool nodes. It is placed on a `PhantomVar<Callable>` field and requires `#[class(tool)]`, a `Base<T>` field, and Godot 4.4+.
+
+```rust
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(tool, init, base=Node)]
+struct LevelGenerator {
+    base: Base<Node>,
+
+    #[export_tool_button(fn = Self::generate, name = "Generate Level", icon = "Node2D")]
+    generate_button: PhantomVar<Callable>,
+}
+
+#[godot_api]
+impl LevelGenerator {
+    fn generate(&mut self) {
+        godot_print!("Generating level...");
+    }
+}
+```
+
+- `fn` (required): Rust path to the method called when the button is clicked
+- `name` (optional): label shown on the button; defaults to the field name
+- `icon` (optional): Godot editor icon name
+
+## Custom inspector widgets
+
+Use `EditorInspectorPlugin` to add custom UI to the Inspector for specific resource or node types. Register the plugin in `enter_tree` and unregister in `exit_tree`.
+
+```rust
+use godot::classes::{EditorPlugin, EditorInspectorPlugin, IEditorPlugin};
+use godot::prelude::*;
+
+#[derive(GodotClass)]
+#[class(tool, init, base=EditorPlugin)]
+struct ItemEditorPlugin {
+    base: Base<EditorPlugin>,
+    inspector_plugin: Option<Gd<ItemInspectorPlugin>>,
+}
+
+#[godot_api]
+impl IEditorPlugin for ItemEditorPlugin {
+    fn enter_tree(&mut self) {
+        let plugin = ItemInspectorPlugin::new_gd();
+        self.base_mut().add_inspector_plugin(&plugin);
+        self.inspector_plugin = Some(plugin);
+    }
+
+    fn exit_tree(&mut self) {
+        if let Some(plugin) = self.inspector_plugin.take() {
+            self.base_mut().remove_inspector_plugin(&plugin);
+        }
+    }
+}
+```
+
+## Implementing `IEditorPlugin` virtual methods
+
+`IEditorPlugin` provides hooks for common editor integration points.
+
+| Method | When it runs |
+|---|---|
+| `enter_tree` | Plugin is enabled or project loads |
+| `exit_tree` | Plugin is disabled or project closes |
+| `has_main_screen` | Return `true` to add a main editor screen tab |
+| `make_visible` | Called when your main screen tab becomes active |
+| `get_plugin_name` | Return the name shown in the editor UI |
+| `get_plugin_icon` | Return a `Texture2D` for the plugin icon |
+| `handles` | Return `true` if your plugin handles the selected object |
+| `edit` | Called with the object when `handles` returns `true` |
+
+```rust
+use godot::classes::{EditorPlugin, IEditorPlugin, Texture2D};
+use godot::prelude::*;
+
+#[godot_api]
+impl IEditorPlugin for MyPlugin {
+    fn has_main_screen(&self) -> bool {
+        true
+    }
+
+    fn get_plugin_name(&self) -> GString {
+        "My Tool".into()
+    }
+
+    fn handles(&self, object: Gd<Object>) -> bool {
+        object.is_class("ItemData")
+    }
+}
+```
+
+<Tip>
+Keep editor-only code behind `#[cfg(feature = "experimental-godot-api")]` guards when distributing a library that others may consume with or without the feature enabled.
+</Tip>
